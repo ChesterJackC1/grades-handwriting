@@ -61,7 +61,7 @@
 <body>
 <header>
   <h1>كشف درجات بخط اليد</h1>
-  <p>ارفع شيت الإكسل، اختار أعمدة الدرجات، ونزّل كشف PDF مطابق للشيت لكن الدرجات مكتوبة بخط اليد بقلم أزرق. <span style="color:#8d9ab8">v1.12</span></p>
+  <p>ارفع شيت الإكسل، اختار أعمدة الدرجات، ونزّل كشف PDF مطابق للشيت لكن الدرجات مكتوبة بخط اليد بقلم أزرق. <span style="color:#8d9ab8">v1.13</span></p>
 </header>
 <main>
   <section class="card" id="s1">
@@ -509,7 +509,19 @@ HW.readRels = async function (zip, part) {
   return out;
 };
 HW.relByType = function (rels, suffix) {
-  for (var i = 0; i < rels.length; i++) if (rels[i].type.indexOf(suffix) >= 0) return rels[i];
+  /* match the LAST path segment of the relationship type exactly.
+     Substring matching is wrong: every OPC relationship type URL contains
+     ".../officeDocument/2006/relationships/...", so indexOf('/officeDocument')
+     matches extended-properties and core-properties too and Excel files
+     (which list docProps first) resolve the workbook to docProps/app.xml. */
+  var want = String(suffix || '');
+  var cut = want.lastIndexOf('/');
+  if (cut >= 0) want = want.slice(cut + 1);
+  for (var i = 0; i < rels.length; i++) {
+    var t = rels[i].type || '';
+    var last = t.slice(t.lastIndexOf('/') + 1);
+    if (last === want) return rels[i];
+  }
   return null;
 };
 
