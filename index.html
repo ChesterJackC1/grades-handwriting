@@ -61,7 +61,7 @@
 <body>
 <header>
   <h1>كشف درجات بخط اليد</h1>
-  <p>ارفع شيت الإكسل، اختار أعمدة الدرجات، ونزّل كشف PDF مطابق للشيت لكن الدرجات مكتوبة بخط اليد بقلم أزرق. <span style="color:#8d9ab8">v1.13</span></p>
+  <p>ارفع شيت الإكسل، اختار أعمدة الدرجات، ونزّل كشف PDF مطابق للشيت لكن الدرجات مكتوبة بخط اليد بقلم أزرق. <span style="color:#8d9ab8">v1.14</span></p>
 </header>
 <main>
   <section class="card" id="s1">
@@ -192,7 +192,7 @@
       <label class="ghost small" style="padding:7px 11px;border-radius:9px;background:#eef1f8;color:#1b3aa0;cursor:pointer;font-size:13px">تحميل مجموعة محفوظة<input type="file" id="loadSet" accept=".json" hidden></label>
       <span id="setStat" class="muted"></span>
     </div>
-    <p class="note">الصورة بتتقري حرف حرف. لو حرف اتقطّع غلط غيّر اسمه من القايمة أو اختار «تجاهل». «نزول» بيحرّك الحرف فوق أو تحت خط الكتابة (مفيد في غ). في وضع خطك، لون الحبر بيجي من الصورة نفسها.</p>
+    <p class="note">الصورة بتتقري حرف حرف. لو حرف اتقطّع غلط غيّر اسمه من القايمة أو اختار «تجاهل». «نزول» بيحرّك الحرف فوق أو تحت خط الكتابة (مفيد في غ). في وضع خطك، الحروف بتتطبع بلون «لون الحبر» اللي في القسم 3، وبتحافظ على تخانة القلم.</p>
   </section>
 
   <section class="card hidden" id="s5">
@@ -1391,6 +1391,9 @@ HW.renderAll = function (model, book, opts) {
 var HWG = (window.HWG = {});
 
 HWG.SEQ = ['\u0660','\u0661','\u0662','\u0663','\u0664','\u0665','\u0666','\u0667','\u0668','\u0669','غ'];
+/* marks that are a word, not a digit: stored as one glyph and sized by width */
+HWG.WORDS = ['\u0635\u0641\u0631'];
+HWG.LABELS = [''].concat(HWG.SEQ, HWG.WORDS);
 
 /* a set may be labelled with western or eastern digits - look up either */
 HWG.normKey = function (ch) {
@@ -1517,7 +1520,10 @@ HWG.components = function (A, minArea) {
 HWG.merge = function (boxes) {
   var bs = boxes.slice();
   if (bs.length < 2) return bs;
-  var medH = HWG.median(bs.map(function (b) { return b.y1 - b.y0 + 1; })) || 20;
+  /* the median comes from real glyphs: now that dots are in the list too, a
+     plain median over every box would drift down and make the joins too tight */
+  var solid = bs.filter(function (b) { return b.n >= 30; });
+  var medH = HWG.median((solid.length ? solid : bs).map(function (b) { return b.y1 - b.y0 + 1; })) || 20;
   var changed = true, guard = 0, i, j;
   function near(a, b) {
     var aw = a.x1 - a.x0 + 1, ah = a.y1 - a.y0 + 1, bw = b.x1 - b.x0 + 1, bh = b.y1 - b.y0 + 1;
@@ -1684,19 +1690,46 @@ HWG.readPhoto = async function (img, opts) {
   opts = opts || {};
   var cv = HWG.toCanvas(img, opts.maxSide || 1500);
   var A = HWG.analyze(cv);
-  var boxes = HWG.components(A, opts.minArea || 30);
+  var minArea = opts.minArea || 30;
+  var dotArea = opts.dotArea || 12;
+  /* components down to a few pixels, so a detached dot exists as a part at all.
+     A part that sits above or below a letter joins that letter before the size
+     filter runs; a part that stands on its own (the ٠ is a small dot too) stays
+     a mark of its own as long as it is bigger than pen noise. */
+  var all = HWG.components(A, Math.min(4, dotArea));
+  var big = all.filter(function (b) { return b.n >= minArea; });
+  var small = all.filter(function (b) { return b.n < minArea; });
   var maxA = A.w * A.h * 0.2;
-  boxes = boxes.filter(function (b) { return b.n < maxA; });
+  /* group the substantial parts exactly as before, so the grouping of a sheet
+     does not change; the small parts are joined to a letter afterwards */
+  var boxes = big.filter(function (b) { return b.n < maxA; });
+  boxes = HWG.merge(boxes);
+  var loose = [];
+  small.forEach(function (sp) {
+    var best = null, bestD = Infinity;
+    boxes.forEach(function (b) {
+      if (Math.min(b.x1, sp.x1) - Math.max(b.x0, sp.x0) <= 0) return;   // must sit over the letter
+      var gy = Math.max(b.y0 - sp.y1, sp.y0 - b.y1);
+      var bh = b.y1 - b.y0 + 1;
+      if (gy > Math.max(4, 0.45 * bh)) return;
+      if (gy < bestD) { bestD = gy; best = b; }
+    });
+    if (!best) { if (sp.n >= dotArea) loose.push(sp); return; }   // a mark of its own, like the ٠
+    best.x0 = Math.min(best.x0, sp.x0); best.x1 = Math.max(best.x1, sp.x1);
+    best.y0 = Math.min(best.y0, sp.y0); best.y1 = Math.max(best.y1, sp.y1);
+    best.blue = (best.blue * best.n + sp.blue * sp.n) / (best.n + sp.n);
+    best.n += sp.n;
+  });
+  boxes = boxes.concat(loose);
   if (opts.blueOnly) boxes = boxes.filter(function (b) { return b.blue > (opts.blueMin || 22); });
   if (boxes.length > 3) {
     var mh = HWG.median(boxes.map(function (b) { return b.y1 - b.y0 + 1; }));
     boxes = boxes.filter(function (b) { return (b.y1 - b.y0 + 1) <= mh * 3.2; });
   }
-  boxes = HWG.merge(boxes);
   boxes = HWG.sortBoxes(boxes);
   var crops = boxes.map(function (b) { return HWG.crop(A, b); });
   if (opts.autoName !== false) {
-    var refs = opts.refs || HWG.__refs || (HWG.__refs = HWG.refs(HWG.SEQ, ['HW Caveat', 'HW Kalam', 'HW Patrick', 'HW Shadows', 'HW Ruqaa']));
+    var refs = opts.refs || HWG.__refs || (HWG.__refs = HWG.refs(HWG.SEQ.concat(HWG.WORDS), ['HW Caveat', 'HW Kalam', 'HW Patrick', 'HW Shadows', 'HW Ruqaa']));
     for (var i = 0; i < crops.length; i++) {
       var g = HWG.guess(await HWG.canvasOf(crops[i]), refs);
       crops[i].guess = g.label;
@@ -1721,6 +1754,24 @@ HWG.buildSet = function (crops) {
   });
   set.__unit = HWG.median(dig) || HWG.median(crops.map(function (c) { return c.h; })) || 20;
   set.__count = crops.length;
+  return HWG.normalise(set);
+};
+
+/* every crop of a character prints at that character's median height, so one
+   digit no longer changes size from cell to cell. Each character keeps its own
+   median, so a ٥ ring stays short next to a tall ١ stroke. */
+HWG.normalise = function (set) {
+  Object.keys(set).forEach(function (L) {
+    if (L.indexOf('__') === 0) return;
+    var list = set[L] || [];
+    if (!list.length) return;
+    var med = HWG.median(list.map(function (g) { return g.h; })) || 0;
+    list.forEach(function (g) {
+      var sc = (med && g.h) ? med / g.h : 1;
+      /* one badly cut or mislabelled crop must not blow a glyph up */
+      g.scale = sc < 0.6 ? 0.6 : (sc > 1.8 ? 1.8 : sc);
+    });
+  });
   return set;
 };
 
@@ -1736,6 +1787,8 @@ HWG.loadSet = function (set) {
       });
     }));
   })).then(function () {
+    /* recomputed on every load, so a set saved by an older version is fixed too */
+    HWG.normalise(set);
     return { set: set, chars: chars.filter(function (ch) { return set[ch].some(function (g) { return g.img; }); }) };
   });
 };
@@ -1743,13 +1796,34 @@ HWG.loadSet = function (set) {
 /* --- image-based ink --- */
 HWG.pick = function (list, rng) { return list[Math.floor(rng() * list.length) % list.length]; };
 
+/* a crop drawn in the chosen ink colour: the crop's own alpha carries the pen's
+   pressure, so a flat fill over 'source-in' keeps the light and heavy parts */
+HWG.tint = function (g, color) {
+  if (!color || !g.img) return g.img;
+  if (g.__tint && g.__tintColor === color) return g.__tint;
+  var w = g.img.naturalWidth || g.img.width || g.w;
+  var h = g.img.naturalHeight || g.img.height || g.h;
+  var cv = document.createElement('canvas');
+  cv.width = Math.max(1, w); cv.height = Math.max(1, h);
+  var cx = cv.getContext('2d');
+  cx.drawImage(g.img, 0, 0, cv.width, cv.height);
+  cx.globalCompositeOperation = 'source-in';
+  cx.fillStyle = color;
+  cx.fillRect(0, 0, cv.width, cv.height);
+  g.__tint = cv; g.__tintColor = color;
+  return cv;
+};
+
 HW.drawInkImages = function (ctx, text, rect, o, rng) {
   var set = o.glyphSet;
   var jitter = o.jitter === undefined ? 1 : o.jitter;
   var unit = set.__unit || 20;
   var targetH = rect.h * (o.sizeFactor || 0.66) * 0.80;
   var k = targetH / unit;
-  var chars = Array.from(String(text).replace(/\s+/g, ''));
+  var flat = String(text).replace(/\s+/g, '');
+  /* a stored word («صفر») is one glyph and matches the whole cell */
+  var whole = HWG.get(set, flat) ? flat : '';
+  var chars = whole ? [whole] : Array.from(flat);
   if (!chars.length) return;
   var fam = (o.fonts && o.fonts.length ? o.fonts[0] : 'HW Caveat');
   var stack = '"' + fam + '", "HW Ruqaa", cursive';
@@ -1761,8 +1835,9 @@ HW.drawInkImages = function (ctx, text, rect, o, rng) {
   var adv = [], total = 0, i, ch, g, w;
   for (i = 0; i < chars.length; i++) {
     ch = chars[i]; var gl = HWG.get(set, ch); g = gl ? HWG.pick(gl, rng) : null;
-    if (g) w = g.w * k + k * unit * 0.06; else w = ctx.measureText(ch).width;
-    adv.push({ ch: ch, g: g, w: w });
+    var gsc = g ? (g.scale || 1) : 1;
+    if (g) w = g.w * k * gsc + k * unit * 0.06; else w = ctx.measureText(ch).width;
+    adv.push({ ch: ch, g: g, w: w, sc: gsc, word: !!(whole && chars.length === 1) });
     total += w;
   }
   var shrink = total > maxW && total > 0 ? maxW / total : 1;
@@ -1771,13 +1846,20 @@ HW.drawInkImages = function (ctx, text, rect, o, rng) {
   for (i = 0; i < adv.length; i++) {
     var it = adv[i], cx = x + it.w * shrink / 2;
     if (it.g) {
-      var gh = it.g.h * k * shrink * (1 + (rng() - 0.5) * 0.10 * jitter);
-      var gw = it.g.w * k * shrink * (gh / (it.g.h * k * shrink));
+      var gh = it.g.h * k * shrink * it.sc * (1 + (rng() - 0.5) * 0.10 * jitter);
+      var gw = it.g.w * k * shrink * it.sc;
+      if (it.word) {
+        /* a word is far wider than a digit: size it by width so it fills the
+           cell, and never let it stand taller than the digits beside it */
+        gw = Math.min(maxW, rect.w * 0.85) * shrink;
+        gh = gw * it.g.h / it.g.w;
+        if (gh > targetH * shrink) { gh = targetH * shrink; gw = gh * it.g.w / it.g.h; }
+      }
       ctx.save();
       ctx.translate(cx + (rng() - 0.5) * 1.2 * jitter, baseline + (rng() - 0.5) * base * 0.12 * jitter + (it.g.yOff || 0) * unit * k * shrink);
       ctx.rotate((rng() - 0.5) * 0.09 * jitter);
       ctx.globalAlpha = 0.92 + rng() * 0.08;
-      ctx.drawImage(it.g.img, -gw / 2, -gh, gw, gh);
+      ctx.drawImage(HWG.tint(it.g, o.color), -gw / 2, -gh, gw, gh);
       ctx.restore();
     } else {
       var ink = HW.inkStyle(o, rng);
@@ -2283,7 +2365,7 @@ HW.download = function (blob, filename) {
       im.src = c.dataURL;
       d.appendChild(im);
       var sel = document.createElement('select');
-      ['', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'غ'].forEach(function (v) {
+      HWG.LABELS.forEach(function (v) {
         var o = document.createElement('option');
         o.value = v;
         o.textContent = v === '' ? 'تجاهل' : v;
@@ -2389,7 +2471,7 @@ HW.download = function (blob, filename) {
     var out = { __unit: state.glyphSet.__unit, __count: state.glyphSet.__count };
     Object.keys(state.glyphSet).forEach(function (k) {
       if (k.indexOf('__') === 0) return;
-      out[k] = state.glyphSet[k].map(function (g) { return { dataURL: g.dataURL, w: g.w, h: g.h, yOff: g.yOff || 0 }; });
+      out[k] = state.glyphSet[k].map(function (g) { return { dataURL: g.dataURL, w: g.w, h: g.h, yOff: g.yOff || 0, scale: g.scale || 1 }; });
     });
     HW.download(new Blob([JSON.stringify(out)], { type: 'application/json' }), 'خطي - مجموعة الحروف.json');
   }
