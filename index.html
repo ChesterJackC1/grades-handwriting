@@ -47,12 +47,18 @@
   .stat { margin-top:10px; font-size:13px; color:#0b6b3a; background:#eafaf0; border:1px solid #b7e6c9; padding:8px 10px; border-radius:9px; }
   .warn { margin-top:10px; font-size:13px; color:#8a5a00; background:#fff8e6; border:1px solid #f0dca6; padding:8px 10px; border-radius:9px; }
   .note { font-size:12px; color:var(--mut); margin-top:8px; }
-  .crops { display:grid; grid-template-columns:repeat(auto-fill,minmax(96px,1fr)); gap:8px; margin-top:10px; }
+  .crops { display:grid; grid-template-columns:repeat(auto-fill,minmax(108px,1fr)); gap:8px; margin-top:10px; }
   .crop { border:1px solid var(--line); border-radius:9px; padding:5px; background:#fbfcff; text-align:center; }
   .crop img { display:block; max-width:100%; height:52px; object-fit:contain; margin:0 auto 4px; }
   .crop select { min-width:0; width:100%; font-size:12px; padding:3px 4px; }
   .crop .off { width:100%; font-size:12px; padding:2px 4px; margin-top:3px; }
   .crop .sc { font-size:11px; color:var(--mut); }
+  .crop .top { display:flex; align-items:center; gap:4px; margin-bottom:4px; }
+  .crop .top img { flex:1 1 auto; min-width:0; margin:0; }
+  .crop .vwrap { flex:0 0 auto; width:16px; height:56px; display:flex; align-items:center; justify-content:center; }
+  .crop .vsl { width:56px; height:16px; margin:0; padding:0; transform:rotate(90deg); direction:ltr; cursor:ns-resize; }
+  .crop .off { direction:ltr; }
+  .crop .prev { display:block; width:100%; height:auto; margin-top:4px; border:1px dashed var(--line); border-radius:6px; background:#fff; }
   .spin { display:inline-block; width:14px; height:14px; border:2px solid #c3cbe0; border-top-color:var(--acc); border-radius:50%; animation:sp .8s linear infinite; vertical-align:-2px; }
   @keyframes sp { to { transform:rotate(360deg); } }
 </style>
@@ -61,7 +67,7 @@
 <body>
 <header>
   <h1>كشف درجات بخط اليد</h1>
-  <p>ارفع شيت الإكسل، اختار أعمدة الدرجات، ونزّل كشف PDF مطابق للشيت لكن الدرجات مكتوبة بخط اليد بقلم أزرق. <span style="color:#8d9ab8">v1.14</span></p>
+  <p>ارفع شيت الإكسل، اختار أعمدة الدرجات، ونزّل كشف PDF مطابق للشيت لكن الدرجات مكتوبة بخط اليد بقلم أزرق. <span style="color:#8d9ab8">v1.15</span></p>
 </header>
 <main>
   <section class="card" id="s1">
@@ -192,7 +198,7 @@
       <label class="ghost small" style="padding:7px 11px;border-radius:9px;background:#eef1f8;color:#1b3aa0;cursor:pointer;font-size:13px">تحميل مجموعة محفوظة<input type="file" id="loadSet" accept=".json" hidden></label>
       <span id="setStat" class="muted"></span>
     </div>
-    <p class="note">الصورة بتتقري حرف حرف. لو حرف اتقطّع غلط غيّر اسمه من القايمة أو اختار «تجاهل». «نزول» بيحرّك الحرف فوق أو تحت خط الكتابة (مفيد في غ). في وضع خطك، الحروف بتتطبع بلون «لون الحبر» اللي في القسم 3، وبتحافظ على تخانة القلم.</p>
+    <p class="note">الصورة بتتقري حرف حرف. لو حرف اتقطّع غلط غيّر اسمه من القايمة أو اختار «تجاهل». «نزول» بيحرّك الحرف فوق أو تحت خط الكتابة (مفيد في غ)، والسلايدر الرأسي جنب الصورة بيعمل نفس الحاجة — فوق يطلّع الحرف وتحت ينزّله، والرقم بيتحرك معاه. المعاينة تحت كل قصّة بترسم الحرف بنفس مقاس الطباعة بين رقمين على خط الكتابة، وبتتحدّث وانت بتسحب. في وضع خطك، الحروف بتتطبع بلون «لون الحبر» اللي في القسم 3، وبتحافظ على تخانة القلم.</p>
   </section>
 
   <section class="card hidden" id="s5">
@@ -1740,7 +1746,17 @@ HWG.readPhoto = async function (img, opts) {
   return { crops: crops, thr: A.thr, w: A.w, h: A.h };
 };
 
-HWG.DEFAULT_OFF = { 'غ': -0.26 };
+/* per-character default drop below the writing line. Only ٠ has one: he tuned
+   -0.4 himself on his own sheet and liked the print. غ has none (0), like the
+   digits. A default only fills a crop that carries no offset of its own. */
+HWG.DEFAULT_OFF = { '٠': -0.4 };
+
+/* the offset a crop prints with: its own if the operator set one, else its
+   character's default. buildSet and the crop grid both go through this, so the
+   grid and the paper agree. */
+HWG.offOf = function (c) {
+  return (c.yOff === undefined || c.yOff === null) ? (HWG.DEFAULT_OFF[c.label] || 0) : c.yOff;
+};
 
 /* crops + labels -> the set the renderer draws from */
 HWG.buildSet = function (crops) {
@@ -1748,7 +1764,7 @@ HWG.buildSet = function (crops) {
   crops.forEach(function (c) {
     var L = c.label;
     if (!L) return;
-    var item = { dataURL: c.dataURL, w: c.w, h: c.h, yOff: c.yOff === undefined ? (HWG.DEFAULT_OFF[L] || 0) : c.yOff };
+    var item = { dataURL: c.dataURL, w: c.w, h: c.h, yOff: HWG.offOf(c) };
     (set[L] || (set[L] = [])).push(item);
     if (/^[0-9\u0660-\u0669]$/.test(L)) dig.push(c.h);
   });
@@ -2354,16 +2370,121 @@ HW.download = function (blob, filename) {
     });
   }
 
+  /* ---- crop tile: image + vertical slider + number + live preview ---- */
+  var previewCell = null;      /* a typical printed cell, measured once per grid */
+  var imgCache = {};           /* dataURL -> decoded Image, so previews redraw fast */
+
+  /* the size of a real grade cell in the loaded sheet, so the preview is the
+     same row height and cell width the print uses */
+  function sampleCell() {
+    if (previewCell) return previewCell;
+    var w = 90, h = 34;
+    try {
+      if (state.model && state.book) {
+        var lay = HW.buildLayout(state.model, Object.assign({}, buildOpts(150), { styles: state.book.styles }));
+        var hs = [], ws = [];
+        (lay.rows || []).forEach(function (r) { if ((r.h || 0) > 4) hs.push(r.h); });
+        selectedCols().forEach(function (c) { var ww = lay.colW[c] || 0; if (ww > 4) ws.push(ww); });
+        if (HWG.median(hs)) h = HWG.median(hs);
+        if (HWG.median(ws)) w = HWG.median(ws);
+      }
+    } catch (e) { /* no sheet loaded yet: a typical grade cell is close enough */ }
+    previewCell = { w: w, h: h };
+    return previewCell;
+  }
+
+  /* the set the grid is showing right now, images attached from the cache.
+     complete=false drops a glyph whose image has not decoded yet, so a preview
+     never hands drawImage an image that is not there. */
+  function setFromCrops(complete) {
+    var set = HWG.buildSet(state.sampleCrops || []);
+    Object.keys(set).forEach(function (k) {
+      if (k.indexOf('__') === 0) return;
+      var keep = [];
+      set[k].forEach(function (g) {
+        if (!g.img && imgCache[g.dataURL]) g.img = imgCache[g.dataURL];
+        if (g.img && g.img.naturalWidth) keep.push(g);
+        else if (complete) keep.push(g);
+      });
+      if (keep.length) set[k] = keep; else delete set[k];
+    });
+    return set;
+  }
+
+  /* the preview goes through HW.drawInkImages - the same path the print uses,
+     same set, same row height, same ink size - with a digit on each side so غ
+     and «صفر» are judged against the line and not on their own */
+  function drawPreview(cv, c, set) {
+    if (!cv) return;
+    var cell = sampleCell();
+    var pad = Math.max(2, Math.round(cell.h * 0.12));
+    var chh = Math.max(24, Math.round(cell.h));
+    var cw = Math.max(90, Math.round(cell.w));
+    var dw = Math.round(chh * 0.8);          /* the digit marks hugging the cell edges */
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    cv.width = Math.round(cw * dpr);
+    cv.height = Math.round((chh + pad * 2) * dpr);
+    var ctx = cv.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cw, chh + pad * 2);
+    var base = buildOpts(150).ink;
+    set = set || setFromCrops(false);
+    var rng = HW.makeRng(state.seed + (c.__i || 0));
+    function one(text, x, w, use) {
+      HW.drawInkImages(ctx, text, { x: x, y: pad, w: w, h: chh },
+        Object.assign({}, base, { glyphSet: use }), rng);
+    }
+    if (!c.label) return;
+    /* a digit at each end of the cell, on the same baseline: the line */
+    var digs = Object.keys(set).filter(function (k) {
+      return k.indexOf('__') !== 0 && k !== c.label && /^[0-9\u0660-\u0669]$/.test(k) && set[k].length;
+    });
+    if (digs[0]) one(digs[0], 0, dw, set);
+    if (digs[1]) one(digs[1], cw - dw, dw, set);
+    /* the glyph itself, in its own cell, exactly as the print draws it */
+    var item = null;
+    (set[c.label] || []).forEach(function (g) { if (g.dataURL === c.dataURL) item = g; });
+    if (!item || !item.img) return;
+    var solo = {}; solo[c.label] = [item]; solo.__unit = set.__unit;
+    one(c.label, 0, cw, solo);
+  }
+
+  function refreshPreviews() {
+    (state.previews || []).forEach(function (p) { drawPreview(p.cv, p.c, null); });
+  }
+
   function cropGrid(crops) {
     var box = $('crops');
     box.innerHTML = '';
     if (!crops.length) { box.innerHTML = '<div class="muted">مفيش حروف اتقطعت — صوّر تاني في نور أحسن وقرّب الورقة.</div>'; return; }
-    crops.forEach(function (c) {
+    previewCell = null;
+    var previews = [];
+    var gridSet = setFromCrops(false);   /* one set for every tile in this grid */
+    crops.forEach(function (c, i) {
+      c.__i = i;
+      if (!imgCache[c.dataURL]) {
+        var pre = new Image();
+        pre.onload = function () { imgCache[c.dataURL] = pre; refreshPreviews(); };
+        pre.src = c.dataURL;
+      }
       var d = document.createElement('div');
       d.className = 'crop';
+      var top = document.createElement('div');
+      top.className = 'top';
       var im = document.createElement('img');
       im.src = c.dataURL;
-      d.appendChild(im);
+      top.appendChild(im);
+      var vwrap = document.createElement('div');
+      vwrap.className = 'vwrap';
+      var vsl = document.createElement('input');
+      vsl.type = 'range'; vsl.className = 'vsl';
+      vsl.min = '-0.6'; vsl.max = '0.4'; vsl.step = '0.05';
+      vsl.value = String(HWG.offOf(c));
+      vsl.title = 'اسحب فوق وتحت: الحرف يطلع وينزل على خط الكتابة (نفس رقم «نزول»)';
+      vwrap.appendChild(vsl);
+      top.appendChild(vwrap);
+      d.appendChild(top);
+
       var sel = document.createElement('select');
       HWG.LABELS.forEach(function (v) {
         var o = document.createElement('option');
@@ -2374,18 +2495,40 @@ HW.download = function (blob, filename) {
       });
       var off = document.createElement('input');
       off.type = 'number'; off.className = 'off'; off.step = '0.05'; off.min = '-0.6'; off.max = '0.4';
-      off.value = c.yOff === undefined ? (HWG.DEFAULT_OFF[c.label] || 0) : c.yOff;
+      off.value = HWG.offOf(c);
       off.title = 'نزول الحرف عن خط الكتابة';
+      var cv = document.createElement('canvas');
+      cv.className = 'prev';
+      cv.title = 'معاينة: حرفك بين رقمين على نفس خط الكتابة';
+      d.appendChild(sel);
+      d.appendChild(off);
+      d.appendChild(cv);
+
+      function sync(from) {
+        if (from === 'slider') { c.yOff = +vsl.value || 0; off.value = c.yOff; }
+        else { c.yOff = +off.value || 0; vsl.value = c.yOff; }
+        var set = null;
+        if (state.glyphSet) { state.glyphSet = setFromCrops(true); set = state.glyphSet; setStat(set); }
+        drawPreview(cv, c, set);
+      }
+      vsl.oninput = function () { sync('slider'); };
+      off.oninput = function () { if (off.value === '' || off.value === '-') return; sync('field'); };
+      off.onchange = function () { sync('field'); };
+      /* a relabel keeps the offset this crop already carries; the character's
+         default only fills a crop that has none of its own */
       sel.onchange = function () {
         c.label = sel.value;
-        c.yOff = HWG.DEFAULT_OFF[c.label] || 0;
-        off.value = c.yOff;
+        /* the crop's own offset (slider or number field) survives a relabel; a
+           character's default only shows where the crop has none of its own */
+        var v = HWG.offOf(c);
+        off.value = v;
+        vsl.value = String(v);
+        var set = null;
+        if (state.glyphSet) { state.glyphSet = setFromCrops(true); set = state.glyphSet; setStat(set); }
+        drawPreview(cv, c, set);
         var named = (state.sampleCrops || []).filter(function (x) { return x.label; }).length;
         $('useGlyphs').disabled = !named;
       };
-      off.onchange = function () { c.yOff = +off.value || 0; };
-      d.appendChild(sel);
-      d.appendChild(off);
       if (c.score !== undefined) {
         var sc = document.createElement('div');
         sc.className = 'sc';
@@ -2393,7 +2536,10 @@ HW.download = function (blob, filename) {
         d.appendChild(sc);
       }
       box.appendChild(d);
+      previews.push({ cv: cv, c: c });
+      drawPreview(cv, c, gridSet);
     });
+    state.previews = previews;
   }
 
   async function readSample() {
@@ -2425,7 +2571,9 @@ HW.download = function (blob, filename) {
     if (mode === 'template') crops.forEach(function (c, i) { c.label = HWG.SEQ[Math.min(HWG.SEQ.length - 1, Math.floor(i / 3))]; });
     else if (mode === 'seq') crops.forEach(function (c, i) { c.label = HWG.SEQ[i % HWG.SEQ.length]; });
     else crops.forEach(function (c) { c.label = c.guess || ''; });
-    crops.forEach(function (c) { c.yOff = HWG.DEFAULT_OFF[c.label] || 0; });
+    /* offsets are left as they are: a relabel or a new order must not wipe an
+       offset the operator set, and a character's default fills only the crops
+       that carry none of their own (HWG.offOf) */
     cropGrid(crops);
     var named = crops.filter(function (c) { return c.label; }).length;
     var how = mode === 'template' ? 'نموذج مطبوع' : mode === 'seq' ? 'بالترتيب' : 'تخمين الشكل';
@@ -2483,6 +2631,12 @@ HW.download = function (blob, filename) {
     ['dragenter', 'dragover'].forEach(function (ev) { drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.add('on'); }); });
     ['dragleave', 'drop'].forEach(function (ev) { drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.remove('on'); }); });
     drop.addEventListener('drop', function (e) { if (e.dataTransfer.files && e.dataTransfer.files[0]) openFile(e.dataTransfer.files[0]); });
+    ['size', 'jitter', 'inkColor', 'styleSel'].forEach(function (id) {
+      var el = $(id);
+      if (!el) return;
+      el.addEventListener('input', refreshPreviews);
+      el.addEventListener('change', refreshPreviews);
+    });
     $('readSample').onclick = readSample;
     $('orderSel').onchange = function () { applyOrder(this.value); };
     $('getTemplate').onclick = function () {
