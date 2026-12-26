@@ -1068,6 +1068,84 @@ HW.drawText = function (ctx, text, rect, st, model, o) {
   ctx.restore();
 };
 
+/* ---- header fit: does the printed header ink fit its row? ---- */
+/* the ink actually painted for one line, read from pixels - measureText's
+   metric box overstates Arabic (the hamza of «أ», the marks below), and a fit
+   computed from it shrinks or misplaces text that already fits */
+HW.inkExtent = function (font, text) {
+  var key = font + '\u0000' + text;
+  var cache = HW._inkCache || (HW._inkCache = {});
+  if (cache[key]) return cache[key];
+  var cv = HW._inkCv || (HW._inkCv = document.createElement('canvas'));
+  var probe = cv.getContext('2d');
+  probe.font = font;
+  var tw = Math.max(8, Math.ceil(probe.measureText(text).width) + 24);
+  var fs = 96, base = fs * 1.8, hh = Math.ceil(fs * 3.6);
+  if (cv.width !== tw) cv.width = tw;
+  if (cv.height !== hh) cv.height = hh;
+  var ctx = cv.getContext('2d');
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  ctx.font = font;
+  ctx.fillStyle = '#000000';
+  ctx.textBaseline = 'alphabetic';
+  ctx.textAlign = 'left';
+  ctx.direction = HW.hasArabic(text) ? 'rtl' : 'ltr';
+  ctx.fillText(text, 12, base);
+  var d = ctx.getImageData(0, 0, tw, hh).data;
+  var top = -1, bot = -1;
+  for (var y = 0; y < hh; y++) {
+    var rowOff = y * tw * 4 + 3, hit = false;
+    for (var x = 0; x < tw; x++) { if (d[rowOff + x * 4] > 8) { hit = true; break; } }
+    if (hit) { if (top < 0) top = y; bot = y; }
+  }
+  var r = top < 0 ? { asc: 0, desc: 0 } : { asc: base - top, desc: bot - base + 1 };
+  cache[key] = r;
+  return r;
+};
+
+HW._measureCtx = function (font) {
+  var cv = HW._mCv || (HW._mCv = document.createElement('canvas'));
+  var ctx = cv.getContext('2d');
+  ctx.font = font;
+  return ctx;
+};
+
+/* header rows whose printed text is taller than its own row, measured the way
+   HW.drawText stacks the lines (fpx * 1.16 per line) and with a real margin so
+   a sheet that fits never reports anything */
+HW.headerInkOverflow = function (model, book, layout, headerRows) {
+  var styles = book.styles;
+  var mergeMap = HW.mergeMap(model);
+  var out = [];
+  Object.keys(model.cells).forEach(function (k) {
+    var cell = model.cells[k];
+    if (!headerRows || !headerRows[cell.r]) return;
+    var mm = mergeMap[k];
+    if (mm && !mm.head) return;
+    var txt = HW.cellText(model, styles, cell, null);
+    if (!txt) return;
+    var st = HW.styleOf(styles, cell);
+    var rect = mm ? HW.cellRect(layout, mm.m.r1, mm.m.c1, mm.m.c2 - mm.m.c1 + 1, mm.m.r2 - mm.m.r1 + 1)
+                  : HW.cellRect(layout, cell.r, cell.c, 1, 1);
+    if (!(rect.h > 0) || !(rect.w > 0)) return;
+    var f = st.font;
+    var fpx = Math.max(4, (f.size || 11) * HW.PX_PER_PT);
+    var pad = Math.min(4, Math.max(1, rect.w * 0.04));
+    var maxW = rect.w - pad * 2 - (st.xf.indent || 0) * 9;
+    if (maxW < 4) return;
+    var font = HW.fontString(f, fpx);
+    var lines = st.xf.wrap ? HW.wrapText(HW._measureCtx(font), txt, maxW) : [txt];
+    var lh = fpx * 1.16;
+    var first = HW.inkExtent(font, lines[0]);
+    var last = HW.inkExtent(font, lines[lines.length - 1]);
+    var blockH = (lines.length - 1) * lh + first.asc + last.desc;
+    var margin = Math.max(2, rect.h * 0.06);
+    var inner = rect.h - 2 * margin;
+    if (blockH > inner) out.push({ r: cell.r, c: cell.c, text: String(txt), rowH: rect.h, inkH: blockH, lines: lines.length, over: blockH - inner });
+  });
+  return out;
+};
+
 /* ---- handwriting ink ---- */
 HW.makeRng = function (seed) {
   var s = (seed || 1234567) % 2147483647;
@@ -1978,6 +2056,18 @@ HW.download = function (blob, filename) {
       });
     } else b.textContent = msg;
   }
+  /* the sheet's own font size is the fix the user named: name it, and change nothing here */
+  function headerClipMsg(list) {
+    var worst = list[0];
+    list.forEach(function (h) { if (h.over > worst.over) worst = h; });
+    var ex = String(worst.text).replace(/\s+/g, ' ').trim();
+    if (ex.length > 28) ex = ex.slice(0, 28) + '…';
+    return 'صف العناوين أطول من الصف اللي فيه: ' +
+      (list.length === 1 ? 'عنوان واحد' : (list.length === 2 ? 'عنوانين' : list.length + ' عناوين')) +
+      ' هيتقطع في الطباعة (مثال: «' + ex + '» في الصف ' + (worst.r + 1) + '). ' +
+      'صغّر «حجم الخط» في الشيت نفسه أو كبّر ارتفاع الصف، وبعدين ارفع الشيت تاني — البرنامج مش بيغيّر مقاسات الشيت.';
+  }
+
   function stat(msg) { var b = $('stat'); if (!msg) { b.classList.add('hidden'); b.textContent = ''; return; } b.classList.remove('hidden'); b.innerHTML = msg; }
 
   async function loadFonts() {
@@ -2335,6 +2425,8 @@ HW.download = function (blob, filename) {
         Math.round(res.layout.paper.w) + '×' + Math.round(res.layout.paper.h) + ' نقطة، نسبة التصغير ' +
         Math.round(res.layout.scale * 100) + '%) في ' + ms + ' مللي ثانية.');
       var msgs = [];
+      var hclip = HW.headerInkOverflow(state.model, state.book, res.layout, headerRowSet(state.model, cols));
+      if (hclip.length) msgs.push(headerClipMsg(hclip));
       var blanks = blankFormulas(state.model, cols, opts.skipRows);
       if (blanks) msgs.push('فيه ' + blanks + ' خلية معادلة من غير نتيجة محفوظة، هتطلع فاضية. افتح الملف في إكسل واضغط حفظ (أو استبدل المعادلات بقيم) وبعدين ارفعه تاني.');
       if (ic.skipped) msgs.push(ic.skipped + ' خلية فيها كلام طويل، سيبتها مطبوعة زي ما هي. علّم على «كل حاجة في العمود» لو عايزها بخط اليد كمان.');
