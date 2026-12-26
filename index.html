@@ -61,7 +61,7 @@
 <body>
 <header>
   <h1>كشف درجات بخط اليد</h1>
-  <p>ارفع شيت الإكسل، اختار أعمدة الدرجات، ونزّل كشف PDF مطابق للشيت لكن الدرجات مكتوبة بخط اليد بقلم أزرق. <span style="color:#8d9ab8">v1.11</span></p>
+  <p>ارفع شيت الإكسل، اختار أعمدة الدرجات، ونزّل كشف PDF مطابق للشيت لكن الدرجات مكتوبة بخط اليد بقلم أزرق. <span style="color:#8d9ab8">v1.12</span></p>
 </header>
 <main>
   <section class="card" id="s1">
@@ -542,12 +542,34 @@ HW.openWorkbook = async function (buf) {
 
   var sheets = [];
   var sNodes = wbDoc.getElementsByTagName('sheet');
+  var RELNS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  var RELNS_STRICT = 'http://purl.oclc.org/ooxml/officeDocument/relationships';
+  function ridOf(node) {
+    if (!node || !node.getAttribute) return null;
+    var v = node.getAttribute('r:id');
+    if (v) return v;
+    try { v = node.getAttributeNS(RELNS, 'id'); if (v) return v; } catch (e) {}
+    try { v = node.getAttributeNS(RELNS_STRICT, 'id'); if (v) return v; } catch (e) {}
+    var attrs = node.attributes || [];
+    for (var q = 0; q < attrs.length; q++) {
+      if (attrs[q].localName === 'id' || attrs[q].name === 'id') return attrs[q].value;
+    }
+    return null;
+  }
+  function relById(id) {
+    if (!id) return null;
+    for (var k = 0; k < rels.length; k++) if (rels[k].id === id) return rels[k];
+    return null;
+  }
   for (var j = 0; j < sNodes.length; j++) {
-    var rid = sNodes[j].getAttribute('r:id') || sNodes[j].getAttribute('id');
-    var rel = null;
-    for (var k = 0; k < rels.length; k++) if (rels[k].id === rid) rel = rels[k];
+    var rel = relById(ridOf(sNodes[j]));
     if (!rel) continue;
     sheets.push({ name: HW.attr(sNodes[j], 'name'), path: rel.target, state: HW.attr(sNodes[j], 'state') || 'visible', index: j });
+  }
+  if (!sheets.length) {
+    var ws = [];
+    for (var w = 0; w < rels.length; w++) if (rels[w].type.indexOf('/worksheet') >= 0) ws.push(rels[w]);
+    for (var w2 = 0; w2 < ws.length; w2++) sheets.push({ name: 'Sheet' + (w2 + 1), path: ws[w2].target, state: 'visible', index: w2 });
   }
 
   var names = {};
@@ -2011,6 +2033,7 @@ HW.download = function (blob, filename) {
     });
     $('s2').classList.remove('hidden');
     sel.onchange = function () { loadSheet(+sel.value); };
+    if (!state.book.sheets.length) { status('الملف مفيهوش شيتات مقروءة — افتحه في إكسل واعمل Save As بصيغة xlsx وجرب تاني'); return; }
     await loadSheet(0);
   }
 
