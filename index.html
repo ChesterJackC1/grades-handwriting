@@ -70,7 +70,7 @@
 <body>
 <header>
   <h1>كشف درجات بخط اليد</h1>
-  <p>ارفع شيت الإكسل، اختار أعمدة الدرجات، ونزّل كشف PDF مطابق للشيت لكن الدرجات مكتوبة بخط اليد بقلم أزرق. <span style="color:#8d9ab8">v2.1.0</span></p>
+  <p>ارفع شيت الإكسل، اختار أعمدة الدرجات، ونزّل كشف PDF مطابق للشيت لكن الدرجات مكتوبة بخط اليد بقلم أزرق. <span style="color:#8d9ab8">v2.1.1</span></p>
 </header>
 <main>
   <section class="card" id="s1">
@@ -2076,18 +2076,8 @@ HWP.doPreview = async function () {
 };
 
 /* ---- writing the grades into the PDF with his own glyphs ---- */
-HWP.glyphFor = function (ch) {
-  var set = window.__hw && window.__hw.state.glyphSet;
-  if (!set) return null;
-  var list = set[ch];
-  if (!list || !list.length) return null;
-  var usable = [], i;
-  for (i = 0; i < list.length; i++) if (list[i].dataURL) usable.push(list[i]);
-  if (!usable.length) return null;
-  /* a fresh pick every time the character is drawn, so the sheet carries the
-     variation his own hand has. A digit with one sample reuses it. */
-  return usable[Math.floor(Math.random() * usable.length) % usable.length];
-};
+/* the per-character PDF drawing is gone: the PDF now draws every cell with
+   HW.drawInk, the same renderer the sheet uses, so there is one code path */
 HWP.dataUrlBytes = function (url) {
   var b64 = String(url).split(',')[1] || '';
   var bin = atob(b64), n = bin.length, out = new Uint8Array(n), i;
@@ -2112,6 +2102,11 @@ HWP.write = async function () {
   var doc = await PDFLib.PDFDocument.load(S.bytes);
   var pages = doc.getPages();
   var cache = {}, drawn = 0, blanks = 0;
+  /* cells that needed the typed glyph because his set has no sample for a
+     character, and which characters those were: reported, not hidden */
+  var typedCells = 0, typedSeen = {};
+  var ink = window.HW.sheetInk();
+  var rng = window.HW.makeRng((hw.state && hw.state.seed) || 1);
   S.placed = [];
   function glyphImage(g) {
     /* embedPng is a promise in pdf-lib: keep the promise and await it at the
@@ -2133,31 +2128,27 @@ HWP.write = async function () {
         if (mp.sheet === null) continue;
         var text = HWP.valueFor(hw.state.model, hw.state.book.styles, sheetRow, mp.sheet);
         if (!text) continue;
-        var glyphs = [], ok = true, totalW = 0, maxH = 1;
-        for (var k = 0; k < text.length; k++) {
-          var g = HWP.glyphFor(text.charAt(k));
-          if (!g) { ok = false; break; }
-          glyphs.push(g);
-          if (g.h > maxH) maxH = g.h;
-        }
-        if (!ok || !glyphs.length) { blanks++; continue; }
-        /* the writing fills most of the cell height and must fit its width */
         var cellW = mp.col.x1 - mp.col.x0;
-        var drawH = cellH * 0.62;
-        var scale = drawH / maxH;
-        totalW = glyphs.reduce(function (s2, g2) { return s2 + g2.w * scale; }, 0);
-        var maxW = cellW * 0.84;
-        if (totalW > maxW) { scale *= maxW / totalW; totalW = maxW; }
-        var x = mp.col.x0 + (cellW - totalW) / 2;
-        var yTop = row.y0 + (cellH - maxH * scale) / 2;
-        for (var gi = 0; gi < glyphs.length; gi++) {
-          var gg = glyphs[gi];
-          var w = gg.w * scale, h = gg.h * scale;
-          target.drawImage(await glyphImage(gg), {
-            x: x, y: pageH - yTop - h, width: w, height: h
-          });
-          S.placed.push({ n: pg.n, x: x, yTop: yTop, w: w, h: h, url: gg.dataURL });
-          x += w;
+        var cellHh = row.y1 - row.y0;
+        /* drawn by the sheet's own renderer onto a canvas at 4x (~288dpi for a
+           typical cell), then that canvas is embedded as the cell's picture */
+        var sc = 4;
+        var cv = document.createElement('canvas');
+        cv.width = Math.max(1, Math.round(cellW * sc));
+        cv.height = Math.max(1, Math.round(cellHh * sc));
+        var c2 = cv.getContext('2d');
+        c2.scale(sc, sc);
+        ink.__typed = {};
+        HW.drawInk(c2, text, { x: 0, y: 0, w: cellW, h: cellHh }, ink, rng);
+        var typedHere = Object.keys(ink.__typed);
+        var png = cv.toDataURL('image/png');
+        target.drawImage(await glyphImage({ dataURL: png }), {
+          x: mp.col.x0, y: pageH - row.y1, width: cellW, height: cellHh
+        });
+        S.placed.push({ n: pg.n, x: mp.col.x0, yTop: row.y0, w: cellW, h: cellHh, url: png });
+        if (typedHere.length) {
+          typedCells++;
+          for (k = 0; k < typedHere.length; k++) typedSeen[typedHere[k]] = 1;
         }
         drawn++;
       }
@@ -2168,7 +2159,7 @@ HWP.write = async function () {
   S.drawn = drawn;
   S.blanks = blanks;
   S.match = m;
-  return { drawn: drawn, blanks: blanks, missPdf: m.missPdf.length, missSheet: m.missSheet.length };
+  return { drawn: drawn, blanks: blanks, typedCells: typedCells, typedSeen: Object.keys(typedSeen).join(' '), missPdf: m.missPdf.length, missSheet: m.missSheet.length };
 };
 
 /* the written file, shown back as a picture of page 1, and offered for download */
@@ -2226,6 +2217,7 @@ HWP.doWrite = async function () {
       if (r.missPdf) bits.push(r.missPdf + ' كود في الكشف مش موجود في الشيت (صفّه فضل فاضي)');
       if (r.missSheet) bits.push(r.missSheet + ' كود في الشيت مش موجود في الكشف');
       if (r.blanks) bits.push(r.blanks + ' خانة فيها قيمة من غير حرف في مجموعة خطك');
+      if (r.typedCells) bits.push(r.typedCells + ' خانة فيها حرف مش في مجموعة خطك اتكتب بالخط العادي: ' + r.typedSeen);
       miss.innerHTML = bits.join(' · ');
       miss.hidden = !bits.length;
     }
@@ -2943,6 +2935,7 @@ HW.drawInkImages = function (ctx, text, rect, o, rng) {
       ctx.restore();
     } else {
       var ink = HW.inkStyle(o, rng);
+      if (o.__typed) o.__typed[it.ch] = (o.__typed[it.ch] || 0) + 1;
       ctx.save();
       ctx.translate(cx, baseline + (rng() - 0.5) * base * 0.12 * jitter);
       ctx.rotate((rng() - 0.5) * 0.09 * jitter);
@@ -3281,6 +3274,12 @@ HW.download = function (blob, filename) {
       allowEnlarge: false
     };
   }
+
+  /* the PDF writer draws with the sheet's own ink options and the sheet's own
+     renderer, so colour, size, jitter, sample choice, the «صفر» word rule and
+     the zero digit inside a longer number all arrive in the PDF because it is
+     the same code, not because they were ported to a second one */
+  window.HW.sheetInk = function () { return buildOpts(96).ink; };
 
   var TOTALS_RE = /^(المجموع|مجموع|المتوسط|متوسط|الأعلى|الاعلى|الأكبر|الاكبر|الأدنى|الادنى|الأصغر|الاصغر|أعلى درجة|اعلى درجة|أقل درجة|اقل درجة|عدد الناجحين|عدد الراسبين|النسبة|نسبة النجاح|إجمالي|اجمالي|الإجمالي|grand\s+total|total|totals|sum|average|avg|mean|maximum|max|minimum|min|percentage|percent|rank|pass|fail|overall)/i;
 
