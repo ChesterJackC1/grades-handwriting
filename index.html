@@ -2026,6 +2026,7 @@ HWP.doPreview = async function () {
 };
 
 
+
 /* ---- writing the grades into the PDF with his own glyphs ---- */
 HWP.glyphFor = function (ch) {
   var set = window.__hw && window.__hw.state.glyphSet;
@@ -2059,7 +2060,10 @@ HWP.write = async function () {
   var doc = await PDFLib.PDFDocument.load(S.bytes);
   var pages = doc.getPages();
   var cache = {}, drawn = 0, blanks = 0;
+  S.placed = [];
   function glyphImage(g) {
+    /* embedPng is a promise in pdf-lib: keep the promise and await it at the
+       drawing, so each picture is embedded once */
     if (!cache[g.dataURL]) cache[g.dataURL] = doc.embedPng(HWP.dataUrlBytes(g.dataURL));
     return cache[g.dataURL];
   }
@@ -2100,6 +2104,7 @@ HWP.write = async function () {
           target.drawImage(await glyphImage(gg), {
             x: x, y: pageH - yTop - h, width: w, height: h
           });
+          S.placed.push({ n: pg.n, x: x, yTop: yTop, w: w, h: h, url: gg.dataURL });
           x += w;
         }
         drawn++;
@@ -2117,13 +2122,31 @@ HWP.write = async function () {
 /* the written file, shown back as a picture of page 1, and offered for download */
 HWP.showResult = async function () {
   var S = HWP.state, cv = document.getElementById('pdfCanvas');
-  if (!S.outBytes || !cv) return;
-  var doc = await window.pdfjsLib.getDocument({ data: S.outBytes.slice(0) }).promise;
-  var page = await doc.getPage(1);
-  var vp = page.getViewport({ scale: 1.5 });
-  cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+  if (!cv || !S.pageCanvas) return;
+  /* the output is the original page plus the writing, so the preview is drawn
+     the same way. pdf.js re-renders a re-saved file with substituted fonts,
+     which is not what the file looks like in a PDF reader. */
+  var src = S.pageCanvas, sc = S.scale;
+  cv.width = src.width; cv.height = src.height;
   cv.classList.remove('hidden');
-  await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+  var cx = cv.getContext('2d');
+  cx.drawImage(src, 0, 0);
+  var imgs = {};
+  var list = (S.placed || []).filter(function (p) { return p.n === 1; });
+  await Promise.all(list.map(function (p) {
+    if (imgs[p.url]) return null;
+    return new Promise(function (res) {
+      var im = new Image();
+      im.onload = function () { imgs[p.url] = im; res(); };
+      im.onerror = function () { res(); };
+      im.src = p.url;
+    });
+  }));
+  list.forEach(function (p) {
+    var im = imgs[p.url];
+    if (!im) return;
+    cx.drawImage(im, p.x * sc, p.yTop * sc, p.w * sc, p.h * sc);
+  });
 };
 
 HWP.download = function () {
