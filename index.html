@@ -70,7 +70,7 @@
 <body>
 <header>
   <h1>كشف درجات بخط اليد</h1>
-  <p>ارفع شيت الإكسل، اختار أعمدة الدرجات، ونزّل كشف PDF مطابق للشيت لكن الدرجات مكتوبة بخط اليد بقلم أزرق. <span style="color:#8d9ab8">v2.4.1</span></p>
+  <p>ارفع شيت الإكسل، اختار أعمدة الدرجات، ونزّل كشف PDF مطابق للشيت لكن الدرجات مكتوبة بخط اليد بقلم أزرق. <span style="color:#8d9ab8">v2.4.2</span></p>
 </header>
 <main>
   <section class="card" id="s1">
@@ -1118,13 +1118,13 @@ HW.inkExtent = function (font, text) {
   var cache = HW._inkCache || (HW._inkCache = {});
   if (cache[key]) return cache[key];
   var cv = HW._inkCv || (HW._inkCv = document.createElement('canvas'));
-  var probe = cv.getContext('2d');
+  var probe = cv.getContext('2d', { willReadFrequently: true });
   probe.font = font;
   var tw = Math.max(8, Math.ceil(probe.measureText(text).width) + 24);
   var fs = 96, base = fs * 1.8, hh = Math.ceil(fs * 3.6);
   if (cv.width !== tw) cv.width = tw;
   if (cv.height !== hh) cv.height = hh;
-  var ctx = cv.getContext('2d');
+  var ctx = cv.getContext('2d', { willReadFrequently: true });
   ctx.clearRect(0, 0, cv.width, cv.height);
   ctx.font = font;
   ctx.fillStyle = '#000000';
@@ -3367,7 +3367,6 @@ HW.download = function (blob, filename) {
     $('s3').classList.remove('hidden');
     $('s4').classList.remove('hidden');
     $('s5').classList.remove('hidden');
-    $('s6').classList.remove('hidden');
     status('');
     stat(''); warn(''); $('pages').innerHTML = '';
     $('dl').disabled = true; $('reshuffle').disabled = true;

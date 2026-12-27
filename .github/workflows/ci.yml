@@ -29,6 +29,14 @@ jobs:
           const ids = ['file', 'sampleFiles', 'readSample', 'useGlyphs', 'pdfIn', 'pdfRead', 'pdfCanvas', 's5', 'tabGen', 'tabUp', 'paneGen', 'paneUp', 'genEmpty', 'pdfView', 'upReshuffle', 'pdfDl', 'pdfPrint'];
           const missing = ids.filter(id => !new RegExp('id="' + id + '"').test(html));
           if (missing.length) { console.error('missing ids: ' + missing.join(', ')); bad++; }
+          /* an element that was removed must not be reached for again: the id and
+             both ways the page looks an element up are refused */
+          const forbidden = ['s6'];
+          const stillRef = forbidden.filter(id =>
+            new RegExp('id="' + id + '"').test(html) ||
+            html.indexOf("$('" + id + "')") >= 0 ||
+            html.indexOf("getElementById('" + id + "')") >= 0);
+          if (stillRef.length) { console.error('removed elements still referenced: ' + stillRef.join(', ')); bad++; }
           if (bad) process.exit(1);
-          console.log('ok: ' + blocks.length + ' script blocks parse, ' + ids.length + ' controls present');
+          console.log('ok: ' + blocks.length + ' script blocks parse, ' + ids.length + ' controls present, ' + forbidden.length + ' forbidden ids absent');
           JS
