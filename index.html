@@ -72,7 +72,7 @@
 <body>
 <header>
   <h1>كشف درجات بخط اليد</h1>
-  <p>ارفع شيت الإكسل، اختار أعمدة الدرجات، ونزّل كشف PDF مطابق للشيت لكن الدرجات مكتوبة بخط اليد بقلم أزرق. <span style="color:#8d9ab8">v2.4.4</span></p>
+  <p>ارفع شيت الإكسل، اختار أعمدة الدرجات، ونزّل كشف PDF مطابق للشيت لكن الدرجات مكتوبة بخط اليد بقلم أزرق. <span style="color:#8d9ab8">v2.4.5</span></p>
 </header>
 <main>
   <section class="card" id="s1">
@@ -2310,6 +2310,12 @@ HWP.doPreviewWrite = async function () {
   var miss = document.getElementById('pdfMiss');
   var dl = document.getElementById('pdfDl'), pr = document.getElementById('pdfPrint');
   HWP.invalidateOut();
+  /* the press is the trigger: asking for the file takes the empty first page off
+     screen, before the write starts, so the placeholder is gone for the whole
+     wait. It comes back only if the write leaves nothing to show. */
+  var page1 = document.getElementById('pdfCanvas');
+  var hadPage1 = !!(page1 && !page1.classList.contains('hidden'));
+  if (page1) page1.classList.add('hidden');
   if (miss) { miss.hidden = true; miss.innerHTML = ''; }
   try {
     if (st) st.innerHTML = '<span class="spin"></span> جاري كتابة الدرجات…';
@@ -2329,6 +2335,8 @@ HWP.doPreviewWrite = async function () {
     /* the failure belongs where he is looking, in the preview area */
     /* the sheet preview reports a failure in its status line; this one does the same */
     if (st) st.textContent = 'حصل خطأ في الكتابة: ' + err.message;
+    /* nothing to show, so the page he had stays on screen */
+    if (page1 && hadPage1) page1.classList.remove('hidden');
     if (miss) miss.hidden = true;
   }
 };
