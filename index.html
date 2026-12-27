@@ -70,7 +70,7 @@
 <body>
 <header>
   <h1>كشف درجات بخط اليد</h1>
-  <p>ارفع شيت الإكسل، اختار أعمدة الدرجات، ونزّل كشف PDF مطابق للشيت لكن الدرجات مكتوبة بخط اليد بقلم أزرق. <span style="color:#8d9ab8">v1.17</span></p>
+  <p>ارفع شيت الإكسل، اختار أعمدة الدرجات، ونزّل كشف PDF مطابق للشيت لكن الدرجات مكتوبة بخط اليد بقلم أزرق. <span style="color:#8d9ab8">v2.0</span></p>
 </header>
 <main>
   <section class="card" id="s1">
@@ -1668,6 +1668,7 @@ window.HWP = (function () {
     await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
     var grid = scanRules(canvas, S.scale);
     if (!grid) throw new Error('مش لاقي جدول في الصفحة الأولى');
+    S.pages = [];
     S.bytes = bytes; S.doc = doc; S.key = keyOf(bytes);
     S.pageW = vp.width / S.scale; S.pageH = vp.height / S.scale;
     S.pageCanvas = canvas;
@@ -1723,7 +1724,39 @@ window.HWP = (function () {
           .map(function (w) { return w.str; }).join(' ').trim();
       });
     }
-    return { cols: S.cols.length, rows: S.rows.length, key: S.key, headers: S.cols.map(function (c) { return c.header; }) };
+    /* the other pages: same rules, their own rows */
+    S.pages.push({ n: 1, rows: S.rows, xs: grid.xs, ys: grid.ys, canvas: canvas });
+    for (var pn = 2; pn <= doc.numPages; pn++) {
+      var pg = await doc.getPage(pn);
+      var pvp = pg.getViewport({ scale: S.scale });
+      var c2 = document.createElement('canvas');
+      c2.width = Math.round(pvp.width); c2.height = Math.round(pvp.height);
+      await pg.render({ canvasContext: c2.getContext('2d'), viewport: pvp }).promise;
+      var g2 = scanRules(c2, S.scale);
+      if (!g2) continue;
+      var bands2 = [];
+      for (var b2 = 0; b2 < g2.ys.length - 1; b2++) bands2.push({ y0: g2.ys[b2], y1: g2.ys[b2 + 1], code: '' });
+      var all2 = words(await items(pg, pvp.height / S.scale));
+      var codeCol2 = { x0: g2.xs[g2.xs.length - 2], x1: g2.xs[g2.xs.length - 1] };
+      all2.forEach(function (w) {
+        var dg = digitsOf(w.str);
+        if (dg.length < 5 || dg.length > 9) return;
+        var cx = (w.x0 + w.x1) / 2;
+        if (cx < codeCol2.x0 - 4 || cx > codeCol2.x1 + 4) return;
+        var c = mid(w), band = null, nearest = null, nd = 1e9;
+        bands2.forEach(function (bd) {
+          if (!band && c >= bd.y0 && c <= bd.y1) band = bd;
+          var d = Math.min(Math.abs(c - bd.y0), Math.abs(c - bd.y1));
+          if (d < nd) { nd = d; nearest = bd; }
+        });
+        var t = band || nearest;
+        if (t && !t.code) t.code = dg;
+      });
+      var rows2 = bands2.filter(function (bd) { return bd.code; });
+      S.rows = S.rows.concat(rows2);
+      S.pages.push({ n: pn, rows: rows2, xs: g2.xs, ys: g2.ys, canvas: c2 });
+    }
+    return { cols: S.cols.length, rows: S.rows.length, key: S.key, pages: S.pages.length, headers: S.cols.map(function (c) { return c.header; }) };
   }
 
   return { load: load, readTemplate: readTemplate, state: S, digitsOf: digitsOf, western: western };
@@ -1992,6 +2025,143 @@ HWP.doPreview = async function () {
   if (st) st.textContent = 'معاينة الصفحة الأولى — ' + n + ' خانة هتتكتب';
 };
 
+
+/* ---- writing the grades into the PDF with his own glyphs ---- */
+HWP.glyphFor = function (ch) {
+  var set = window.__hw && window.__hw.state.glyphSet;
+  if (!set) return null;
+  var list = set[ch];
+  if (!list || !list.length) return null;
+  for (var i = 0; i < list.length; i++) if (list[i].dataURL) return list[i];
+  return null;
+};
+HWP.dataUrlBytes = function (url) {
+  var b64 = String(url).split(',')[1] || '';
+  var bin = atob(b64), n = bin.length, out = new Uint8Array(n), i;
+  for (i = 0; i < n; i++) out[i] = bin.charCodeAt(i);
+  return out;
+};
+
+/* every student is found by code; the ones missing on either side are listed
+   and their rows stay blank */
+HWP.matchAll = function () {
+  var hw = window.__hw, model = hw.state.model, styles = hw.state.book && hw.state.book.styles;
+  var codes = HWP.state.rows.map(function (r) { return r.code; });
+  return HWP.match(codes, model, styles);
+};
+
+HWP.write = async function () {
+  await load();
+  var PDFLib = window.PDFLib, hw = window.__hw, S = HWP.state;
+  if (!S.rows.length) throw new Error('اقرأ الكشف الأول.');
+  if (!hw.state.glyphSet) throw new Error('لازم تقرأ خطك من صورة الأول — قسم 4.');
+  var m = HWP.matchAll();
+  var doc = await PDFLib.PDFDocument.load(S.bytes);
+  var pages = doc.getPages();
+  var cache = {}, drawn = 0, blanks = 0;
+  function glyphImage(g) {
+    if (!cache[g.dataURL]) cache[g.dataURL] = doc.embedPng(HWP.dataUrlBytes(g.dataURL));
+    return cache[g.dataURL];
+  }
+  for (var pi = 0; pi < S.pages.length; pi++) {
+    var pg = S.pages[pi], target = pages[pg.n - 1];
+    if (!target) continue;
+    var pageH = target.getHeight();
+    for (var ri = 0; ri < pg.rows.length; ri++) {
+      var row = pg.rows[ri];
+      var sheetRow = m.byCode[row.code];
+      if (sheetRow === undefined) continue;
+      var cellH = row.y1 - row.y0;
+      for (var mi = 0; mi < S.map.length; mi++) {
+        var mp = S.map[mi];
+        if (mp.sheet === null) continue;
+        var text = HWP.valueFor(hw.state.model, hw.state.book.styles, sheetRow, mp.sheet);
+        if (!text) continue;
+        var glyphs = [], ok = true, totalW = 0, maxH = 1;
+        for (var k = 0; k < text.length; k++) {
+          var g = HWP.glyphFor(text.charAt(k));
+          if (!g) { ok = false; break; }
+          glyphs.push(g);
+          if (g.h > maxH) maxH = g.h;
+        }
+        if (!ok || !glyphs.length) { blanks++; continue; }
+        /* the writing fills most of the cell height and must fit its width */
+        var cellW = mp.col.x1 - mp.col.x0;
+        var drawH = cellH * 0.62;
+        var scale = drawH / maxH;
+        totalW = glyphs.reduce(function (s2, g2) { return s2 + g2.w * scale; }, 0);
+        var maxW = cellW * 0.84;
+        if (totalW > maxW) { scale *= maxW / totalW; totalW = maxW; }
+        var x = mp.col.x0 + (cellW - totalW) / 2;
+        var yTop = row.y0 + (cellH - maxH * scale) / 2;
+        for (var gi = 0; gi < glyphs.length; gi++) {
+          var gg = glyphs[gi];
+          var w = gg.w * scale, h = gg.h * scale;
+          target.drawImage(glyphImage(gg), {
+            x: x, y: pageH - yTop - h, width: w, height: h
+          });
+          x += w;
+        }
+        drawn++;
+      }
+    }
+  }
+  var out = await doc.save();
+  S.outBytes = out;
+  S.drawn = drawn;
+  S.blanks = blanks;
+  S.match = m;
+  return { drawn: drawn, blanks: blanks, missPdf: m.missPdf.length, missSheet: m.missSheet.length };
+};
+
+/* the written file, shown back as a picture of page 1, and offered for download */
+HWP.showResult = async function () {
+  var S = HWP.state, cv = document.getElementById('pdfCanvas');
+  if (!S.outBytes || !cv) return;
+  var doc = await window.pdfjsLib.getDocument({ data: S.outBytes.slice(0) }).promise;
+  var page = await doc.getPage(1);
+  var vp = page.getViewport({ scale: 1.5 });
+  cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+  cv.classList.remove('hidden');
+  await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+};
+
+HWP.download = function () {
+  var S = HWP.state;
+  if (!S.outBytes) return;
+  var blob = new Blob([S.outBytes], { type: 'application/pdf' });
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'كشف-بخط-اليد.pdf';
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+};
+
+HWP.doWrite = async function () {
+  var st = document.getElementById('pdfStatus'), btn = document.getElementById('pdfWrite');
+  try {
+    if (st) st.textContent = 'جاري كتابة الدرجات…';
+    if (btn) btn.disabled = true;
+    var r = await HWP.write();
+    await HWP.showResult();
+    var miss = document.getElementById('pdfMiss');
+    if (miss) {
+      var bits = [];
+      if (r.missPdf) bits.push(r.missPdf + ' كود في الكشف مش موجود في الشيت (صفّه فضل فاضي)');
+      if (r.missSheet) bits.push(r.missSheet + ' كود في الشيت مش موجود في الكشف');
+      if (r.blanks) bits.push(r.blanks + ' خانة فيها قيمة من غير حرف في مجموعة خطك');
+      miss.innerHTML = bits.join(' · ');
+      miss.hidden = !bits.length;
+    }
+    if (st) st.textContent = 'اتكتبت ' + r.drawn + ' خانة — الصفحة الأولى من الملف الناتج تحت.';
+    if (btn) { btn.disabled = false; btn.textContent = 'نزّل الكشف بخط اليد'; }
+  } catch (e) {
+    if (st) st.textContent = e.message;
+    if (btn) btn.disabled = false;
+  }
+};
+
 HWP.init = function () {
   var b = document.getElementById('pdfRead');
   if (!b) return;
@@ -2006,12 +2176,16 @@ HWP.init = function () {
       if (st) st.textContent = r.cols + ' عمود، ' + r.rows + ' طالب في الصفحة الأولى — ' +
         Math.round(HWP.state.pageW) + '×' + Math.round(HWP.state.pageH) + ' نقطة';
       document.getElementById('pdfActions').hidden = false;
+      var wb = document.getElementById('pdfWrite');
+      if (wb) wb.disabled = false;
       HWP.renderMap();
       HWP.doPreview();
     } catch (e) { if (st) st.textContent = e.message; }
   };
   var p = document.getElementById('pdfPrev');
   if (p) p.onclick = HWP.doPreview;
+  var w = document.getElementById('pdfWrite');
+  if (w) w.onclick = HWP.doWrite;
 };
 
 /* ---- handwriting sample: photographed sheet -> glyph crops ---- */
