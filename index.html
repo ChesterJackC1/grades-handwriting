@@ -70,7 +70,7 @@
 <body>
 <header>
   <h1>كشف درجات بخط اليد</h1>
-  <p>ارفع شيت الإكسل، اختار أعمدة الدرجات، ونزّل كشف PDF مطابق للشيت لكن الدرجات مكتوبة بخط اليد بقلم أزرق. <span style="color:#8d9ab8">v2.0</span></p>
+  <p>ارفع شيت الإكسل، اختار أعمدة الدرجات، ونزّل كشف PDF مطابق للشيت لكن الدرجات مكتوبة بخط اليد بقلم أزرق. <span style="color:#8d9ab8">v2.0.1</span></p>
 </header>
 <main>
   <section class="card" id="s1">
@@ -3139,6 +3139,7 @@ HW.download = function (blob, filename) {
     $('s3').classList.remove('hidden');
     $('s4').classList.remove('hidden');
     $('s5').classList.remove('hidden');
+    $('s6').classList.remove('hidden');
     status('');
     stat(''); warn(''); $('pages').innerHTML = '';
     $('dl').disabled = true; $('reshuffle').disabled = true;
