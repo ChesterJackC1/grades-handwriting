@@ -70,7 +70,7 @@
 <body>
 <header>
   <h1>كشف درجات بخط اليد</h1>
-  <p>ارفع شيت الإكسل، اختار أعمدة الدرجات، ونزّل كشف PDF مطابق للشيت لكن الدرجات مكتوبة بخط اليد بقلم أزرق. <span style="color:#8d9ab8">v2.3.0</span></p>
+  <p>ارفع شيت الإكسل، اختار أعمدة الدرجات، ونزّل كشف PDF مطابق للشيت لكن الدرجات مكتوبة بخط اليد بقلم أزرق. <span style="color:#8d9ab8">v2.4.0</span></p>
 </header>
 <main>
   <section class="card" id="s1">
@@ -232,11 +232,6 @@
         <button id="genPrint" class="ghost small" disabled>اطبع</button>
         <button id="reshuffle" class="ghost small" disabled>شكل مختلف</button>
       </div>
-      <div class="row" id="genPager" hidden>
-        <button id="genPrev" class="ghost small">السابق</button>
-        <span id="genPage" class="muted"></span>
-        <button id="genNext" class="ghost small">التالي</button>
-      </div>
       <span id="status" class="muted"></span>
       <div id="stat" class="stat hidden"></div>
       <div id="warnBox" class="warn hidden"></div>
@@ -256,15 +251,10 @@
         <button id="upReshuffle" class="ghost small">شكل مختلف</button>
         <button id="pdfDl" class="small" disabled>تحميل</button>
         <button id="pdfPrint" class="ghost small" disabled>اطبع</button>
-        <button id="pdfWrite" class="small" disabled>اكتب الدرجات</button>
-      </div>
-      <div class="row" id="upPager" hidden>
-        <button id="upPrev" class="ghost small">السابق</button>
-        <span id="upPage" class="muted"></span>
-        <button id="upNext" class="ghost small">التالي</button>
       </div>
       <div id="pdfMiss" class="warn hidden"></div>
       <canvas id="pdfCanvas" class="hidden" style="max-width:100%;border:1px solid var(--line);border-radius:8px;margin-top:10px"></canvas>
+      <div id="pdfPages"></div>
     </div>
   </section>
 </main>
@@ -2042,12 +2032,14 @@ HWP.renderMap = function () {
         m.sheet = null;
         m.by = 'manual';
       }
+      HWP.invalidateOut();
       HWP.saveMap(); HWP.renderMap(); HWP.doPreview();
     };
     var sel = d.querySelector('select');
     sel.onchange = function () {
       m.sheet = +sel.value < 0 ? null : +sel.value;
       m.by = 'manual';
+      HWP.invalidateOut();
       HWP.saveMap(); HWP.renderMap(); HWP.doPreview();
     };
     return d;
@@ -2230,33 +2222,41 @@ HWP.write = async function () {
 };
 
 /* the written file, shown back as a picture of page 1, and offered for download */
+/* every page of the written file, in one scroll: the button says «معاينة الملف»,
+   so it shows the file. Pages are painted in order with a yield between them so
+   a long document does not lock the page while the rest arrive. */
 HWP.showResult = async function () {
-  var S = HWP.state, cv = document.getElementById('pdfCanvas');
-  if (!cv || !S.pageCanvas) return;
-  /* the output is the original page plus the writing, so the preview is drawn
-     the same way. pdf.js re-renders a re-saved file with substituted fonts,
-     which is not what the file looks like in a PDF reader. */
-  var src = S.pageCanvas, sc = S.scale;
-  cv.width = src.width; cv.height = src.height;
-  cv.classList.remove('hidden');
-  var cx = cv.getContext('2d');
-  cx.drawImage(src, 0, 0);
+  var S = HWP.state, box = document.getElementById('pdfPages');
+  if (!box || !S.bytes) return;
+  box.innerHTML = '';
+  var doc = await window.pdfjsLib.getDocument({ data: S.bytes.slice(0) }).promise;
   var imgs = {};
-  var list = (S.placed || []).filter(function (p) { return p.n === 1; });
-  await Promise.all(list.map(function (p) {
-    if (imgs[p.url]) return null;
-    return new Promise(function (res) {
-      var im = new Image();
-      im.onload = function () { imgs[p.url] = im; res(); };
-      im.onerror = function () { res(); };
-      im.src = p.url;
+  for (var n = 1; n <= doc.numPages; n++) {
+    var page = await doc.getPage(n);
+    var vp = page.getViewport({ scale: S.scale });
+    var cv = document.createElement('canvas');
+    cv.width = vp.width; cv.height = vp.height;
+    cv.style.cssText = 'display:block;width:100%;max-width:100%;border:1px solid var(--line);border-radius:8px;margin-top:10px';
+    box.appendChild(cv);
+    await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+    var cx = cv.getContext('2d');
+    var list = (S.placed || []).filter(function (p) { return p.n === n; });
+    var need = list.filter(function (p) { return p.url && !imgs[p.url]; });
+    await Promise.all(need.map(function (p) {
+      return new Promise(function (res) {
+        var im = new Image();
+        im.onload = function () { imgs[p.url] = im; res(); };
+        im.onerror = function () { res(); };
+        im.src = p.url;
+      });
+    }));
+    list.forEach(function (p) {
+      var im = imgs[p.url];
+      if (!im) return;
+      cx.drawImage(im, p.x * S.scale, p.yTop * S.scale, p.w * S.scale, p.h * S.scale);
     });
-  }));
-  list.forEach(function (p) {
-    var im = imgs[p.url];
-    if (!im) return;
-    cx.drawImage(im, p.x * sc, p.yTop * sc, p.w * sc, p.h * sc);
-  });
+    await new Promise(function (r) { setTimeout(r, 0); });
+  }
 };
 
 HWP.download = function () {
@@ -2281,38 +2281,43 @@ HWP.print = function () {
   var w = window.open(url, '_blank');
   if (w) setTimeout(function () { try { w.focus(); w.print(); } catch (e) {} }, 2000);
 };
-HWP.doWrite = async function () {
-  var st = document.getElementById('pdfStatus'), btn = document.getElementById('pdfWrite');
+/* nothing upstream can leave a stale file on the buttons */
+HWP.invalidateOut = function () {
+  var S = HWP.state;
+  S.outBytes = null; S.placed = []; S.drawn = 0;
+  var dl = document.getElementById('pdfDl'), pr = document.getElementById('pdfPrint');
+  if (dl) dl.disabled = true;
+  if (pr) pr.disabled = true;
+};
+
+/* «معاينة الملف» on the upload tab: write the grades and show the file. The
+   write is the preview, so the button row keeps the five controls and nothing
+   else; download and print act on what this produced. */
+HWP.doPreviewWrite = async function () {
+  var st = document.getElementById('pdfStatus');
+  var miss = document.getElementById('pdfMiss');
+  var dl = document.getElementById('pdfDl'), pr = document.getElementById('pdfPrint');
+  HWP.invalidateOut();
+  if (miss) { miss.hidden = true; miss.innerHTML = ''; }
   try {
-    if (st) st.textContent = 'جاري كتابة الدرجات…';
-    if (btn) btn.disabled = true;
+    if (st) st.innerHTML = '<span class="spin"></span> جاري كتابة الدرجات…';
+    await new Promise(function (r) { setTimeout(r, 30); });
     var r = await HWP.write();
     await HWP.showResult();
-    var out = document.getElementById('pdfOut');
-    if (out) out.hidden = false;
-    var miss = document.getElementById('pdfMiss');
-    if (miss) {
-      var bits = [];
-      if (r.missPdf) bits.push(r.missPdf + ' كود في الكشف مش موجود في الشيت (صفّه فضل فاضي)');
-      if (r.missSheet) bits.push(r.missSheet + ' كود في الشيت مش موجود في الكشف');
-      if (r.blanks) bits.push(r.blanks + ' خانة فيها قيمة من غير حرف في مجموعة خطك');
-      if (r.typedCells) bits.push(r.typedCells + ' خانة فيها حرف مش في مجموعة خطك اتكتب بالخط العادي: ' + r.typedSeen);
-      miss.innerHTML = bits.join(' · ');
-      miss.hidden = !bits.length;
-    }
-    if (st) st.textContent = 'اتكتبت ' + r.drawn + ' خانة — الصفحة الأولى من الملف الناتج تحت.';
-    if (btn) { btn.disabled = false; btn.textContent = 'نزّل الكشف بخط اليد'; }
-  } catch (e) {
-    if (st) st.textContent = e.message;
-    /* no dead end: say it where the buttons are, and point at the step that fixes it */
-    var miss2 = document.getElementById('pdfMiss');
-    if (miss2) {
-      miss2.innerHTML = e.message + ' — <a href="#s4">روح لقسم 4 واقرأ خطك من صورة</a>';
-      miss2.hidden = false;
-    }
-    var out2 = document.getElementById('pdfOut');
-    if (out2) out2.hidden = true;
-    if (btn) btn.disabled = false;
+    if (dl) dl.disabled = false;
+    if (pr) pr.disabled = false;
+    if (st) st.textContent = '';
+    var bits = [];
+    if (r.missPdf) bits.push(r.missPdf + ' كود في الكشف مش موجود في الشيت (صفّه فضل فاضي)');
+    if (r.missSheet) bits.push(r.missSheet + ' كود في الشيت مش موجود في الكشف');
+    if (r.blanks) bits.push(r.blanks + ' خانة فيها قيمة من غير حرف في مجموعة خطك');
+    if (r.typedCells) bits.push(r.typedCells + ' خانة فيها حرف مش في مجموعة خطك اتكتب بالخط العادي: ' + r.typedSeen);
+    if (miss) { miss.innerHTML = bits.join(' · '); miss.hidden = !bits.length; }
+  } catch (err) {
+    /* the failure belongs where he is looking, in the preview area */
+    /* the sheet preview reports a failure in its status line; this one does the same */
+    if (st) st.textContent = 'حصل خطأ في الكتابة: ' + err.message;
+    if (miss) miss.hidden = true;
   }
 };
 
@@ -2340,21 +2345,7 @@ HWP.doWrite = async function () {
     }
     g('tabGen').onclick = function () { pane('gen'); };
     g('tabUp').onclick = function () { pane('up'); };
-    var genIdx = 0, upIdx = 0;
-    function showGen(i2) {
-      var list = [].slice.call(g('pages').querySelectorAll('canvas'));
-      if (!list.length) return;
-      genIdx = Math.max(0, Math.min(list.length - 1, i2));
-      list.forEach(function (cv, k) {
-        var box = cv.closest('.pg');
-        if (box) box.classList.toggle('hidden', k !== genIdx);
-      });
-      g('genPager').hidden = list.length < 2;
-      g('genPage').textContent = 'صفحة ' + (genIdx + 1) + ' من ' + list.length;
-    }
-    g('genPrev').onclick = function () { showGen(genIdx - 1); };
-    g('genNext').onclick = function () { showGen(genIdx + 1); };
-    new MutationObserver(function () { genIdx = 0; showGen(0); }).observe(g('pages'), { childList: true });
+
     g('genEmpty').onclick = function () {
       var st = window.__hw && window.__hw.state;
       if (!st || !st.model) { g('status').textContent = 'ارفع شيت الإكسل الأول.'; return; }
@@ -2382,24 +2373,14 @@ HWP.doWrite = async function () {
       if (g('pdfPrint')) g('pdfPrint').disabled = true;
       var S = window.HWP && window.HWP.state;
       if (S) { S.outBytes = null; S.placed = []; }
-      if (g('pdfWrite') && !g('pdfWrite').disabled) g('pdfWrite').click();
+      if (g('pdfPrev')) g('pdfPrev').click();
     };
     g('genPrint').onclick = function () {
       g('dl').click();
       g('status').textContent = 'الملف نزل، افتحه واطبع — أو استخدم زر الطباعة جوه عارض الـPDF.';
     };
-    g('upEmpty').onclick = function () { g('pdfPrev').click(); };
-    function upPage(i2) {
-      var S = window.HWP && window.HWP.state;
-      if (!S || !S.bytes) return;
-      var total = (S.pages || []).length || 1;
-      upIdx = Math.max(0, Math.min(total - 1, i2));
-      g('upPager').hidden = total < 2;
-      g('upPage').textContent = 'صفحة ' + (upIdx + 1) + ' من ' + total;
-      if (window.HWP.showPage) window.HWP.showPage(upIdx + 1);
-    }
-    g('upPrev').onclick = function () { upPage(upIdx - 1); };
-    g('upNext').onclick = function () { upPage(upIdx + 1); };
+    g('upEmpty').onclick = function () { if (window.HWP && HWP.doPreview) HWP.doPreview(); };
+
   }
   boot();
 })();
@@ -2425,7 +2406,7 @@ HWP.init = function () {
     } catch (e) { if (st) st.textContent = e.message; }
   };
   var p = document.getElementById('pdfPrev');
-  if (p) p.onclick = HWP.doPreview;
+  if (p) p.onclick = HWP.doPreviewWrite;
   var dlb = document.getElementById('pdfDl');
   if (dlb) dlb.onclick = function () { HWP.download(); };
   var prb = document.getElementById('pdfPrint');
