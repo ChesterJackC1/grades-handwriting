@@ -2097,7 +2097,7 @@ HWP.write = async function () {
         for (var gi = 0; gi < glyphs.length; gi++) {
           var gg = glyphs[gi];
           var w = gg.w * scale, h = gg.h * scale;
-          target.drawImage(glyphImage(gg), {
+          target.drawImage(await glyphImage(gg), {
             x: x, y: pageH - yTop - h, width: w, height: h
           });
           x += w;
