@@ -2270,12 +2270,18 @@ HWP.doWrite = async function () {
   }
 };
 
-HWP.init = function () {
-  /* one result step, two tabs: wired here because this function already runs
-     on load, and the markup above is in place by the time it does */
-  (function () {
-    var g = function (id) { return document.getElementById(id); };
-    if (!g('tabGen') || !g('tabUp') || !g('paneGen') || !g('paneUp')) return;
+/* one result step, two tabs. The wiring waits for the markup instead of
+   assuming it is there: whichever order the page boots in, the tabs end up
+   connected, and nothing else in the page has to move. */
+(function () {
+  var g = function (id) { return document.getElementById(id); };
+  var tries = 0;
+  function boot() {
+    tries++;
+    if (!g('tabGen') || !g('tabUp') || !g('paneGen') || !g('paneUp')) {
+      if (tries < 200) setTimeout(boot, 50);
+      return;
+    }
     var tab = 'gen';
     function pane(which) {
       tab = which;
@@ -2288,7 +2294,6 @@ HWP.init = function () {
     }
     g('tabGen').onclick = function () { pane('gen'); };
     g('tabUp').onclick = function () { pane('up'); };
-    /* paging: one page at a time */
     var genIdx = 0, upIdx = 0;
     function showGen(i2) {
       var list = [].slice.call(g('pages').querySelectorAll('canvas'));
@@ -2304,7 +2309,6 @@ HWP.init = function () {
     g('genPrev').onclick = function () { showGen(genIdx - 1); };
     g('genNext').onclick = function () { showGen(genIdx + 1); };
     new MutationObserver(function () { genIdx = 0; showGen(0); }).observe(g('pages'), { childList: true });
-    /* the sheet as it prints, no handwriting */
     g('genEmpty').onclick = function () {
       var st = window.__hw && window.__hw.state;
       if (!st || !st.model) { g('status').textContent = 'ارفع شيت الإكسل الأول.'; return; }
@@ -2325,7 +2329,6 @@ HWP.init = function () {
       d.appendChild(cap); d.appendChild(res.canvases[0]); box.appendChild(d);
       g('status').textContent = 'دي الصفحة الأولى فاضية — اضغط «معاينة الملف» تشوف الكتابة.';
     };
-    /* «شكل مختلف»: the existing control, surfaced on the upload tab too */
     g('upReshuffle').onclick = function () {
       var st = window.__hw && window.__hw.state;
       if (st) st.seed = Math.floor(Math.random() * 900000) + 1000;
@@ -2351,7 +2354,10 @@ HWP.init = function () {
     }
     g('upPrev').onclick = function () { upPage(upIdx - 1); };
     g('upNext').onclick = function () { upPage(upIdx + 1); };
-  })();
+  }
+  boot();
+})();
+
   var b = document.getElementById('pdfRead');
   if (!b) return;
   b.onclick = async function () {
