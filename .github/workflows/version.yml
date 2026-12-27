@@ -55,6 +55,7 @@ jobs:
           echo "skip=false" >> "$GITHUB_OUTPUT"
           echo "ref=$(jq -r .head.ref /tmp/pr.json)" >> "$GITHUB_OUTPUT"
           jq -r '[.labels[].name] | join(",")' /tmp/pr.json > /tmp/labels
+          jq -r .title /tmp/pr.json > /tmp/title
           gh api "repos/$REPO/pulls/$PR/commits" --paginate --jq '.[].commit.message | @json' > /tmp/messages.jsonl
 
       - name: Check out the pull request branch
@@ -104,10 +105,11 @@ jobs:
           }
           if (!/^\d+\.\d+\.\d+$/.test(base)) fail('cannot read the current version from main: got "' + base + '"');
 
-          // derive the bump from the commits, ignoring the bump commits themselves
-          const commits = fs.readFileSync('/tmp/messages.jsonl', 'utf8')
-            .split('\n').filter((line) => line.trim()).map((line) => JSON.parse(line))
-            .filter((m) => !m.includes('[skip version]'));
+          // derive the bump from the pull request title and its commits, ignoring the bump commits
+          const title = fs.readFileSync('/tmp/title', 'utf8').trim();
+          const commits = [title].concat(fs.readFileSync('/tmp/messages.jsonl', 'utf8')
+            .split('\n').filter((line) => line.trim()).map((line) => JSON.parse(line)))
+            .filter((m) => m && !m.includes('[skip version]'));
           let bump = 'none';
           for (const message of commits) {
             const lines = message.split('\n');
