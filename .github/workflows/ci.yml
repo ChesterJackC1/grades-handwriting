@@ -1,0 +1,33 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches-ignore: [main]
+
+jobs:
+  page:
+    name: page check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Inline scripts parse and the page's controls are present
+        run: |
+          node - <<'JS'
+          const fs = require('fs');
+          const html = fs.readFileSync('index.html', 'utf8');
+          const blocks = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)]
+            .map(m => m[1]).filter(s => s.trim());
+          let bad = 0;
+          blocks.forEach((b, i) => {
+            try { new Function(b); } catch (e) { console.error('script block ' + i + ': ' + e.message); bad++; }
+          });
+          const ids = ['file', 'sampleFiles', 'readSample', 'useGlyphs', 'pdfIn', 'pdfRead', 'pdfWrite', 'pdfCanvas', 's6'];
+          const missing = ids.filter(id => !new RegExp('id="' + id + '"').test(html));
+          if (missing.length) { console.error('missing ids: ' + missing.join(', ')); bad++; }
+          if (bad) process.exit(1);
+          console.log('ok: ' + blocks.length + ' script blocks parse, ' + ids.length + ' controls present');
+          JS
