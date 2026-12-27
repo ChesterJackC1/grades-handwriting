@@ -1729,21 +1729,6 @@ window.HWP = (function () {
   return { load: load, readTemplate: readTemplate, state: S, digitsOf: digitsOf, western: western };
 })();
 
-/* ---- the mapping between the PDF's columns and the sheet's columns.
-   A column identifies itself by its maximum: the PDF header carries it
-   («أعمال فصل / 10», «عملي / 30», «نظري 60»), and the sheet column that reaches
-   that maximum is the one it means. Nothing else is written unless he maps it. */
-HWP.norm = function (s) {
-  return String(s == null ? '' : s)
-    .replace(/[\u064B-\u0652\u0640]/g, '')
-    .replace(/[أإآٱ]/g, 'ا')
-    .replace(/ى/g, 'ي')
-    .replace(/ة/g, 'ه')
-    .replace(/[٠-٩]/g, function (d) { return String.fromCharCode(d.charCodeAt(0) - 0x660 + 48); })
-    .replace(/\s+/g, ' ')
-    .trim();
-};
-
 /* the sheet's columns, with a header and a few sample values each */
 HWP.sheetColumns = function (model, styles) {
   if (!model) return [];
@@ -1762,6 +1747,21 @@ HWP.sheetColumns = function (model, styles) {
     out.push({ c: c, header: header, samples: samples, letter: HW.idxToCol(c) });
   }
   return out;
+};
+
+/* ---- the mapping between the PDF's columns and the sheet's columns.
+   A column identifies itself by its maximum: the PDF header carries it
+   («أعمال فصل / 10», «عملي / 30», «نظري 60»), and the sheet column that reaches
+   that maximum is the one it means. Nothing else is written unless he maps it. */
+HWP.norm = function (s) {
+  return String(s == null ? '' : s)
+    .replace(/[\u064B-\u0652\u0640]/g, '')
+    .replace(/[أإآٱ]/g, 'ا')
+    .replace(/ى/g, 'ي')
+    .replace(/ة/g, 'ه')
+    .replace(/[٠-٩]/g, function (d) { return String.fromCharCode(d.charCodeAt(0) - 0x660 + 48); })
+    .replace(/\s+/g, ' ')
+    .trim();
 };
 
 /* the number a PDF column carries: «/ 10», «/ 30», «نظري 60» */
@@ -1792,11 +1792,20 @@ HWP.sheetMax = function (model, styles, col) {
 /* the grade columns of the sheet: the ones holding numbers, without the code
    column and without anything that is not a number */
 HWP.gradeCols = function (sheetCols) {
-  var model = window.__hw.state.model, styles = window.__hw.state.book && window.__hw.state.book.styles;
+  var model = window.__hw.state.model;
   var out = [];
   sheetCols.forEach(function (sc) {
-    var max = HWP.sheetMax(model, styles, sc.c);
-    if (max === null || max <= 0 || max > 200) return;   /* codes and dates are not grades */
+    /* a grade column holds numbers, not text that happens to contain digits */
+    var n = 0, max = null, r, cell;
+    for (r = 0; r <= model.maxR; r++) {
+      cell = model.cells[r + ':' + sc.c];
+      if (!cell || cell.t !== 'n') continue;
+      var v = typeof cell.value === 'number' ? cell.value : parseFloat(cell.value);
+      if (isNaN(v)) continue;
+      n++;
+      if (max === null || v > max) max = v;
+    }
+    if (n < 3 || max === null || max <= 0 || max > 200) return;
     out.push({ col: sc, max: max });
   });
   return out;
