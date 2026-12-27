@@ -72,7 +72,7 @@
 <body>
 <header>
   <h1>كشف درجات بخط اليد</h1>
-  <p>ارفع شيت الإكسل، اختار أعمدة الدرجات، ونزّل كشف PDF مطابق للشيت لكن الدرجات مكتوبة بخط اليد بقلم أزرق. <span style="color:#8d9ab8">v2.4.3</span></p>
+  <p>ارفع شيت الإكسل، اختار أعمدة الدرجات، ونزّل كشف PDF مطابق للشيت لكن الدرجات مكتوبة بخط اليد بقلم أزرق. <span style="color:#8d9ab8">v2.4.4</span></p>
 </header>
 <main>
   <section class="card" id="s1">
@@ -228,7 +228,6 @@
 
     <div id="paneGen">
       <div class="row">
-        <button id="genEmpty" class="ghost small">معاينة الصفحة الأولى فاضية</button>
         <button id="preview" class="small">معاينة الملف</button>
         <button id="dl" class="small" disabled>تحميل</button>
         <button id="genPrint" class="ghost small" disabled>اطبع</button>
@@ -248,7 +247,6 @@
       </div>
       <div id="pdfMap"></div>
       <div class="row" id="pdfActions" hidden>
-        <button id="upEmpty" class="ghost small">معاينة الصفحة الأولى فاضية</button>
         <button id="pdfPrev" class="small">معاينة الملف</button>
         <button id="upReshuffle" class="ghost small">شكل مختلف</button>
         <button id="pdfDl" class="small" disabled>تحميل</button>
@@ -2357,29 +2355,12 @@ HWP.doPreviewWrite = async function () {
       g('tabGen').setAttribute('aria-selected', which === 'gen');
       g('tabUp').setAttribute('aria-selected', which === 'up');
     }
-    g('tabGen').onclick = function () { pane('gen'); };
+    g('tabGen').onclick = function () {
+      pane('gen');
+      if (window.HW && HW.showEmptyPage) HW.showEmptyPage();
+    };
     g('tabUp').onclick = function () { pane('up'); };
 
-    g('genEmpty').onclick = function () {
-      var st = window.__hw && window.__hw.state;
-      if (!st || !st.model) { g('status').textContent = 'ارفع شيت الإكسل الأول.'; return; }
-      var opts = {
-        dpi: 150, inkCols: [], skipRows: [], inkAll: false, numeralMode: 'arabic',
-        fitOnePage: false, dir: 'auto', inkPen: true, allowEnlarge: false,
-        ink: { glyphSet: null, fonts: ['HW Ruqaa'], sizeFactor: 0.88, jitter: 1, color: '#1b3aa0', pen: true },
-        rng: window.HW.makeRng(1)
-      };
-      var res = window.HW.renderAll(st.model, st.book, opts);
-      var box = g('pages');
-      box.innerHTML = '';
-      var d = document.createElement('div');
-      d.className = 'pg';
-      var cap = document.createElement('div');
-      cap.className = 'cap';
-      cap.textContent = 'الصفحة الأولى كما ستطبع، من غير كتابة';
-      d.appendChild(cap); d.appendChild(res.canvases[0]); box.appendChild(d);
-      g('status').textContent = 'دي الصفحة الأولى فاضية — اضغط «معاينة الملف» تشوف الكتابة.';
-    };
     g('upReshuffle').onclick = function () {
       var st = window.__hw && window.__hw.state;
       if (st) st.seed = Math.floor(Math.random() * 900000) + 1000;
@@ -2393,7 +2374,6 @@ HWP.doPreviewWrite = async function () {
       g('dl').click();
       g('status').textContent = 'الملف نزل، افتحه واطبع — أو استخدم زر الطباعة جوه عارض الـPDF.';
     };
-    g('upEmpty').onclick = function () { if (window.HWP && HWP.doPreview) HWP.doPreview(); };
 
   }
   boot();
@@ -2416,7 +2396,12 @@ HWP.init = function () {
       var wb = document.getElementById('pdfWrite');
       if (wb) wb.disabled = false;
       HWP.renderMap();
-      HWP.doPreview();
+      /* the first page is drawn once per template: reading the same file again
+         draws nothing, a different file does. No page, no drawing. */
+      if (HWP.state.pageCanvas && HWP.state.key !== HWP.previewedKey) {
+        HWP.previewedKey = HWP.state.key;
+        HWP.doPreview();
+      }
     } catch (e) { if (st) st.textContent = e.message; }
   };
   var p = document.getElementById('pdfPrev');
@@ -3364,6 +3349,38 @@ HW.download = function (blob, filename) {
     });
   }
 
+  /* the empty first page of the sheet, drawn instead of asked for. The button
+     that drew it is gone: this runs when the result step opens on the generate
+     tab and when that tab is pressed, and once per sheet - the signature is the
+     file, the sheet and its size, so a tab switch or a re-read of the same file
+     draws nothing. A different sheet does draw. */
+  var emptyDrawnFor = null;
+  HW.showEmptyPage = function () {
+    if (!state.model) return false;
+    var sig = (state.name || '') + '|' + (state.sheetName || '') + '|' + state.model.maxR + 'x' + state.model.maxC;
+    if (sig === emptyDrawnFor) return false;
+    var opts = {
+      dpi: 150, inkCols: [], skipRows: [], inkAll: false, numeralMode: 'arabic',
+      fitOnePage: false, dir: 'auto', inkPen: true, allowEnlarge: false,
+      ink: { glyphSet: null, fonts: ['HW Ruqaa'], sizeFactor: 0.88, jitter: 1, color: '#1b3aa0', pen: true },
+      rng: HW.makeRng(1)
+    };
+    var res = HW.renderAll(state.model, state.book, opts);
+    var box = $('pages');
+    box.innerHTML = '';
+    var d = document.createElement('div');
+    d.className = 'pg';
+    var cap = document.createElement('div');
+    cap.className = 'cap';
+    cap.textContent = 'الصفحة الأولى كما ستطبع، من غير كتابة';
+    d.appendChild(cap);
+    d.appendChild(res.canvases[0]);
+    box.appendChild(d);
+    emptyDrawnFor = sig;
+    status('دي الصفحة الأولى فاضية — اضغط «معاينة الملف» تشوف الكتابة.');
+    return true;
+  };
+
   async function loadSheet(idx) {
     status('<span class="spin"></span> جاري قراءة الشيت…');
     try {
@@ -3386,6 +3403,9 @@ HW.download = function (blob, filename) {
     status('');
     stat(''); warn(''); $('pages').innerHTML = '';
     $('dl').disabled = true; $('reshuffle').disabled = true;
+    /* the result step is open on the generate tab: draw the empty first page
+       without being asked. No sheet, no drawing - there is nothing to draw yet. */
+    HW.showEmptyPage();
     var bf = blankFormulaCols(state.model);
     if (bf.n) {
       warn('الشيت فيه ' + bf.n + ' خلية معادلة من غير نتيجة محفوظة' + (bf.cols.length ? ' (أعمدة ' + bf.cols.join('، ') + ')' : '') +
