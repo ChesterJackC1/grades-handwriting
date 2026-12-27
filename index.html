@@ -205,10 +205,9 @@
           <option value="sheet">زي الورقة</option>
         </select>
       </div>
-      <button id="cropSkip" class="ghost small">تخطّي</button>
     </div>
     <div class="crops" id="crops"></div>
-    <div class="muted" id="cropHint" style="margin-top:8px">كيبورد: علّم على أي حرف واضغط ٠-٩ (أو 0-9) — يسمّيه وينتقل للي بعده · S أو ص = صفر · G أو غ = غ · الأسهم للتنقّل بس (يمين وشمال حرف، فوق وتحت صف) ومش بتغيّر أي حرف · Backspace يمسح اللي قبله ويرجع له · «تخطّي» ينتقل للحرف اللي بعده من غير ما يغيّر حاجة · والقوايم تحت كل حرف شغالة للتعديل</div>
+    <div class="muted" id="cropHint" style="margin-top:8px">كيبورد: علّم على أي حرف واضغط ٠-٩ (أو 0-9) — يسمّيه وينتقل للي بعده · S أو ص = صفر · G أو غ = غ · الأسهم للتنقّل بس (يمين وشمال حرف، فوق وتحت صف) ومش بتغيّر أي حرف · Backspace يمسح اللي قبله ويرجع له · والقوايم تحت كل حرف شغالة للتعديل</div>
     <div class="row" style="margin-top:10px">
       <button id="useGlyphs" class="small" disabled>استخدم خطي ده</button>
       <button id="saveSet" class="ghost small" disabled>حفظ مجموعة الحروف</button>
@@ -2839,16 +2838,6 @@ HW.download = function (blob, filename) {
     setCropLabel(c, c.__tile, lab);
     focusTile(i + 1);
   }
-  /* the skip button: move on without changing anything, one tile forward in the
-     reading order. This is deliberately not tied to an arrow: the arrows are
-     spatial now, and forward is not always the right-hand tile. */
-  function skipTile() {
-    var view = state.view || [];
-    if (!view.length) return;
-    var tiles = view.map(function (c) { return c.__tile; });
-    var cur = tiles.indexOf(document.activeElement);
-    focusTile(cur < 0 ? 0 : cur + 1);
-  }
   /* a new order redraws the grid; the labels, offsets and previews stay on the
      crops, so nothing is lost by reordering */
   function onSortChange() {
@@ -3169,7 +3158,6 @@ HW.download = function (blob, filename) {
     $('onlyBad').onclick = toggleOnlyBad;
     $('orderSel').onchange = function () { applyOrder(this.value); };
     $('cropSort').onchange = onSortChange;
-    $('cropSkip').onclick = skipTile;
     $('getTemplate').onclick = function () {
       var b = window.HW_TEMPLATE;
       if (!b) { status('النموذج مش موجود في النسخة دي.'); return; }
