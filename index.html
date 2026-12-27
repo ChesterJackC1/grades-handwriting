@@ -1668,6 +1668,9 @@ window.HWP = (function () {
     return { cols: S.cols.length, rows: S.rows.length, key: S.key, xs: S.rulesX, ys: S.rulesY.length };
   }
 
+  return { load: load, readTemplate: readTemplate, state: S, digitsOf: digitsOf, western: western };
+})();
+
 
 /* ---- the mapping between the PDF's columns and the sheet's columns.
    The two columns he grades in almost every case are «أعمال فصل» and «عملي»;
@@ -1905,9 +1908,6 @@ HWP.init = function () {
   var p = document.getElementById('pdfPrev');
   if (p) p.onclick = HWP.doPreview;
 };
-
-  return { load: load, readTemplate: readTemplate, state: S, digitsOf: digitsOf, western: western };
-})();
 
 /* ---- handwriting sample: photographed sheet -> glyph crops ---- */
 var HWG = (window.HWG = {});
