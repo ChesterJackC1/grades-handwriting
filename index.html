@@ -3229,7 +3229,8 @@ HW.download = function (blob, filename) {
     $('s3').classList.remove('hidden');
     $('s4').classList.remove('hidden');
     $('s5').classList.remove('hidden');
-      status('');
+    $('s6').classList.remove('hidden');
+    status('');
     stat(''); warn(''); $('pages').innerHTML = '';
     $('dl').disabled = true; $('reshuffle').disabled = true;
     var bf = blankFormulaCols(state.model);
@@ -4030,104 +4031,107 @@ HW.download = function (blob, filename) {
    existing buttons, so the drawing code itself is untouched. */
 (function () {
   var $ = function (id) { return document.getElementById(id); };
-  var tab = "gen";
-  function pane(which) {
-    tab = which;
-    $("paneGen").classList.toggle("hidden", which !== "gen");
-    $("paneUp").classList.toggle("hidden", which !== "up");
-    $("tabGen").classList.toggle("on", which === "gen");
-    $("tabUp").classList.toggle("on", which === "up");
-    $("tabGen").setAttribute("aria-selected", which === "gen");
-    $("tabUp").setAttribute("aria-selected", which === "up");
-  }
-  $("tabGen").onclick = function () { pane("gen"); };
-  $("tabUp").onclick = function () { pane("up"); };
+  function init() {
+    var tab = "gen";
+    function pane(which) {
+      tab = which;
+      $("paneGen").classList.toggle("hidden", which !== "gen");
+      $("paneUp").classList.toggle("hidden", which !== "up");
+      $("tabGen").classList.toggle("on", which === "gen");
+      $("tabUp").classList.toggle("on", which === "up");
+      $("tabGen").setAttribute("aria-selected", which === "gen");
+      $("tabUp").setAttribute("aria-selected", which === "up");
+    }
+    $("tabGen").onclick = function () { pane("gen"); };
+    $("tabUp").onclick = function () { pane("up"); };
 
-  /* paging: one page at a time, the counter between the arrows */
-  var genIdx = 0, upIdx = 0;
-  function genPages() { return [].slice.call($("pages").querySelectorAll("canvas")); }
-  function showGen(i) {
-    var list = genPages();
-    if (!list.length) return;
-    genIdx = Math.max(0, Math.min(list.length - 1, i));
-    list.forEach(function (cv, k) {
-      var box = cv.closest(".pg");
-      if (box) box.classList.toggle("hidden", k !== genIdx);
-    });
-    $("genPager").hidden = list.length < 2;
-    $("genPage").textContent = "صفحة " + (genIdx + 1) + " من " + list.length;
-  }
-  $("genPrev").onclick = function () { showGen(genIdx - 1); };
-  $("genNext").onclick = function () { showGen(genIdx + 1); };
-  $("pages").addEventListener("click", function () { showGen(genIdx); });
-  var mo = new MutationObserver(function () { genIdx = 0; showGen(0); });
-  mo.observe($("pages"), { childList: true });
+    /* paging: one page at a time, the counter between the arrows */
+    var genIdx = 0, upIdx = 0;
+    function genPages() { return [].slice.call($("pages").querySelectorAll("canvas")); }
+    function showGen(i) {
+      var list = genPages();
+      if (!list.length) return;
+      genIdx = Math.max(0, Math.min(list.length - 1, i));
+      list.forEach(function (cv, k) {
+        var box = cv.closest(".pg");
+        if (box) box.classList.toggle("hidden", k !== genIdx);
+      });
+      $("genPager").hidden = list.length < 2;
+      $("genPage").textContent = "صفحة " + (genIdx + 1) + " من " + list.length;
+    }
+    $("genPrev").onclick = function () { showGen(genIdx - 1); };
+    $("genNext").onclick = function () { showGen(genIdx + 1); };
+    $("pages").addEventListener("click", function () { showGen(genIdx); });
+    var mo = new MutationObserver(function () { genIdx = 0; showGen(0); });
+    mo.observe($("pages"), { childList: true });
 
-  /* empty first page: the sheet as it prints, no handwriting at all */
-  $("genEmpty").onclick = function () {
-    var st = window.__hw && window.__hw.state;
-    if (!st || !st.model) { $("status").textContent = "ارفع شيت الإكسل الأول."; return; }
-    var opts = {
-      dpi: 150, inkCols: [], skipRows: [], inkAll: false, numeralMode: "arabic",
-      fitOnePage: false, dir: "auto", inkPen: true, allowEnlarge: false,
-      ink: { glyphSet: null, fonts: ["HW Ruqaa"], sizeFactor: 0.88, jitter: 1, color: "#1b3aa0", pen: true },
-      rng: window.HW.makeRng(1)
+    /* empty first page: the sheet as it prints, no handwriting at all */
+    $("genEmpty").onclick = function () {
+      var st = window.__hw && window.__hw.state;
+      if (!st || !st.model) { $("status").textContent = "ارفع شيت الإكسل الأول."; return; }
+      var opts = {
+        dpi: 150, inkCols: [], skipRows: [], inkAll: false, numeralMode: "arabic",
+        fitOnePage: false, dir: "auto", inkPen: true, allowEnlarge: false,
+        ink: { glyphSet: null, fonts: ["HW Ruqaa"], sizeFactor: 0.88, jitter: 1, color: "#1b3aa0", pen: true },
+        rng: window.HW.makeRng(1)
+      };
+      var res = window.HW.renderAll(st.model, st.book, opts);
+      var box = $("pages");
+      box.innerHTML = "";
+      var cv = res.canvases[0];
+      var d = document.createElement("div");
+      d.className = "pg";
+      var cap = document.createElement("div");
+      cap.className = "cap";
+      cap.textContent = "الصفحة الأولى كما ستطبع، من غير كتابة";
+      d.appendChild(cap); d.appendChild(cv); box.appendChild(d);
+      $("status").textContent = "دي الصفحة الأولى فاضية — اضغط «معاينة الملف» تشوف الكتابة.";
     };
-    var res = window.HW.renderAll(st.model, st.book, opts);
-    var box = $("pages");
-    box.innerHTML = "";
-    var cv = res.canvases[0];
-    var d = document.createElement("div");
-    d.className = "pg";
-    var cap = document.createElement("div");
-    cap.className = "cap";
-    cap.textContent = "الصفحة الأولى كما ستطبع، من غير كتابة";
-    d.appendChild(cap); d.appendChild(cv); box.appendChild(d);
-    $("status").textContent = "دي الصفحة الأولى فاضية — اضغط «معاينة الملف» تشوف الكتابة.";
-  };
 
-  /* «شكل مختلف» is the existing control, not a new one: on the generate tab it
-     re-draws the sheet with a new seed, on the upload tab it writes the file
-     again with a new seed. Either way the tab he was on stays put, and the old
-     written file is dropped first so download and print cannot hand him a file
-     that no longer matches what is on screen. */
-  $("upReshuffle").onclick = function () {
-    var st = window.__hw && window.__hw.state;
-    if (st) st.seed = Math.floor(Math.random() * 900000) + 1000;
-    if ($("pdfDl")) $("pdfDl").disabled = true;
-    if ($("pdfPrint")) $("pdfPrint").disabled = true;
-    var S = window.HWP && window.HWP.state;
-    if (S) { S.outBytes = null; S.placed = []; }
-    if (!$("pdfWrite").disabled) $("pdfWrite").click();
-  };
+    /* «شكل مختلف» is the existing control, not a new one: on the generate tab it
+       re-draws the sheet with a new seed, on the upload tab it writes the file
+       again with a new seed. Either way the tab he was on stays put, and the old
+       written file is dropped first so download and print cannot hand him a file
+       that no longer matches what is on screen. */
+    $("upReshuffle").onclick = function () {
+      var st = window.__hw && window.__hw.state;
+      if (st) st.seed = Math.floor(Math.random() * 900000) + 1000;
+      if ($("pdfDl")) $("pdfDl").disabled = true;
+      if ($("pdfPrint")) $("pdfPrint").disabled = true;
+      var S = window.HWP && window.HWP.state;
+      if (S) { S.outBytes = null; S.placed = []; }
+      if (!$("pdfWrite").disabled) $("pdfWrite").click();
+    };
 
-  /* print the generated sheet: build it at the chosen dpi, open it, print it */
-  $("genPrint").onclick = function () {
-    $("dl").click();
-    $("status").textContent = "الملف نزل، افتحه واطبع — أو استخدم زر الطباعة جوه عارض الـPDF.";
-  };
+    /* print the generated sheet: build it at the chosen dpi, open it, print it */
+    $("genPrint").onclick = function () {
+      $("dl").click();
+      $("status").textContent = "الملف نزل، افتحه واطبع — أو استخدم زر الطباعة جوه عارض الـPDF.";
+    };
 
-  /* the upload tab: page through every written page */
-  $("upEmpty").onclick = function () { $("pdfPrev").click(); };
-  $("upPrev").onclick = function () { upPage(upIdx - 1); };
-  $("upNext").onclick = function () { upPage(upIdx + 1); };
-  function upPage(i) {
-    var S = window.HWP && window.HWP.state;
-    if (!S || !S.bytes) return;
-    var total = (S.pages || []).length || 1;
-    upIdx = Math.max(0, Math.min(total - 1, i));
-    $("upPager").hidden = total < 2;
-    $("upPage").textContent = "صفحة " + (upIdx + 1) + " من " + total;
-    if (window.HWP.showPage) window.HWP.showPage(upIdx + 1);
+    /* the upload tab: page through every written page */
+    $("upEmpty").onclick = function () { $("pdfPrev").click(); };
+    $("upPrev").onclick = function () { upPage(upIdx - 1); };
+    $("upNext").onclick = function () { upPage(upIdx + 1); };
+    function upPage(i) {
+      var S = window.HWP && window.HWP.state;
+      if (!S || !S.bytes) return;
+      var total = (S.pages || []).length || 1;
+      upIdx = Math.max(0, Math.min(total - 1, i));
+      $("upPager").hidden = total < 2;
+      $("upPage").textContent = "صفحة " + (upIdx + 1) + " من " + total;
+      if (window.HWP.showPage) window.HWP.showPage(upIdx + 1);
+    }
+    var upMo = new MutationObserver(function () {
+      var S = window.HWP && window.HWP.state;
+      var total = S && S.pages ? S.pages.length : 0;
+      $("upPager").hidden = total < 2;
+      $("upPage").textContent = total ? "صفحة 1 من " + total : "";
+      upIdx = 0;
+    });
+    upMo.observe($("pdfCanvas"), { attributes: true, attributeFilter: ["class"] });
   }
-  var upMo = new MutationObserver(function () {
-    var S = window.HWP && window.HWP.state;
-    var total = S && S.pages ? S.pages.length : 0;
-    $("upPager").hidden = total < 2;
-    $("upPage").textContent = total ? "صفحة 1 من " + total : "";
-    upIdx = 0;
-  });
-  upMo.observe($("pdfCanvas"), { attributes: true, attributeFilter: ["class"] });
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();
 })();
 </script>
 </body>
