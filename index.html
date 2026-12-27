@@ -181,7 +181,7 @@
     <div class="row">
       <input type="file" id="sampleFiles" accept="image/*" multiple>
       <button id="readSample" class="small">اقرأ الحروف من الصورة</button>
-      <label class="muted" style="display:flex;gap:5px;align-items:center"><input type="checkbox" id="blueOnly" checked> الحبر الأزرق بس</label>
+      <label class="muted" style="display:flex;gap:5px;align-items:center"><input type="checkbox" id="blueOnly"> الحبر الأزرق بس</label>
       <div class="field">
         <label for="orderSel">ترتيب الحروف</label>
         <select id="orderSel">
@@ -3234,24 +3234,44 @@ HW.download = function (blob, filename) {
     return false;
   }
 
-  function autoCheck(s) {
-    if (s.n === 0) return false;
-    if (s.num < Math.max(3, s.n * 0.5)) return false;
+  /* One classification, used by the panel and by the default tick, so the two
+     cannot disagree. Contents first, header second:
+       - the cells decide whether a column holds grades at all;
+       - a value of 1000 or more, or four digits or more, is a code, not a grade;
+       - a column that is mostly formulas is computed, not written by hand;
+       - an Arabic summary word disqualifies outright;
+       - an English summary word only disqualifies when the header states no
+         maximum, because «Total/30» is a graded column with a ceiling of 30. */
+  function classify(s) {
+    if (s.n === 0) return { grade: false, rule: 'empty column' };
     var h = (s.header || '').toLowerCase();
-    if (/كود|code|رقم\s*الطالب|رقم\s*الجلوس|\bid\b|هاتف|موبايل|phone|ساعة|تاريخ/.test(h)) return false;
-    if (/^[#\u0645]\.?$/.test(h) || /^(no|no\.|num|number|serial|seq|index|row)$/.test(h)) return false;
-    if (SUMMARY_RE_test(h)) return false;
+    if (s.num < Math.max(3, s.n * 0.5)) return { grade: false, rule: 'contents: not mostly numbers' };
+    var ints = s.ints || [];
+    if (ints.length) {
+      var maxV = Math.max.apply(null, ints);
+      var minV = Math.min.apply(null, ints);
+      if (minV < 0) return { grade: false, rule: 'contents: negative values' };
+      if (maxV >= 1000) return { grade: false, rule: 'contents: a value is 1000 or more (code)' };
+      if (maxV > 100) return { grade: false, rule: 'contents: above 100' };
+    }
     var lens = s.lens.slice().sort(function (a, b) { return a - b; });
-    var med = lens[Math.floor(lens.length / 2)] || 0;
-    if (med >= 5) return false;
-    if (s.ints.length > 8 && s.ints.length === s.num) {
-      var sorted = s.ints.slice().sort(function (a, b) { return a - b; });
+    var maxLen = lens[lens.length - 1] || 0;
+    if (maxLen >= 4) return { grade: false, rule: 'contents: four digits or more (code)' };
+    if (/اسم|name/.test(h)) return { grade: false, rule: 'header: name column' };
+    if (/كود|code|رقم\s*الطالب|رقم\s*الجلوس|\bid\b|هاتف|موبايل|phone|ساعة|تاريخ/.test(h)) return { grade: false, rule: 'header: identity column' };
+    if (/^[#\u0645]\.?$/.test(h) || /^(no|no\.|num|number|serial|seq|index|row)$/.test(h)) return { grade: false, rule: 'header: serial' };
+    if (s.formulas >= Math.max(1, s.num * 0.5)) return { grade: false, rule: 'computed: mostly formulas' };
+    if (SUMMARY_AR.test(h)) return { grade: false, rule: 'header: Arabic summary word' };
+    if (SUMMARY_RE_test(h) && !/\/\s*\d|out of\s*\d|من\s*\d/.test(h)) return { grade: false, rule: 'header: English summary word, no stated maximum' };
+    if (ints.length > 8 && ints.length === s.num) {
+      var sorted = ints.slice().sort(function (a, b) { return a - b; });
       var uniq = {};
       sorted.forEach(function (v) { uniq[v] = 1; });
-      if (sorted[0] === 1 && sorted[sorted.length - 1] === sorted.length && Object.keys(uniq).length === sorted.length) return false; // serial 1..N
+      if (sorted[0] === 1 && sorted[sorted.length - 1] === sorted.length && Object.keys(uniq).length === sorted.length) return { grade: false, rule: 'serial 1..N' };
     }
-    return true;
+    return { grade: true, rule: 'contents: numbers inside 0..100' };
   }
+  function autoCheck(s) { return classify(s).grade; }
 
   function renderCols(model) {
     var st = colStats(model);
@@ -3261,7 +3281,12 @@ HW.download = function (blob, filename) {
     var keys = Object.keys(st).map(Number).sort(function (a, b) { return a - b; });
     if (!keys.length) { box.innerHTML = '<div class="muted">مفيش خلايا في الشيت ده.</div>'; return; }
     var cand = [], rest = [];
-    keys.forEach(function (c) { (autoCheck(st[c]) ? cand : rest).push(c); });
+    window.__colRules = keys.map(function (c) {
+      var v = classify(st[c]);
+      st[c].rule = v.rule;
+      (v.grade ? cand : rest).push(c);
+      return { col: colLetter(c), header: st[c].header || '', grade: v.grade, rule: v.rule };
+    });
 
     function card(c, muted) {
       var s = st[c];
