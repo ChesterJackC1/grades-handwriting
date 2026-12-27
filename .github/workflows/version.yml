@@ -1,0 +1,173 @@
+name: version
+
+# Issue #31: derive the version bump from a pull request and hold the merge to it.
+#
+# main is protected (pull request + green "page check", no bypass), so a workflow
+# cannot push a bump back to main, and a commit pushed by GITHUB_TOKEN leaves the
+# required check waiting for a maintainer. So this job does not write anything: it
+# works out the version the pull request must carry, and fails - naming the exact
+# two edits - until the branch carries it. The bump then lands as a normal push,
+# page check runs on it, and the pull request is mergeable with no click.
+# tag.yml tags the merge on main from VERSION.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled, edited]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number
+        required: true
+      bump:
+        description: Treat the pull request as this bump instead of deriving it
+        type: choice
+        options: [derive, major, minor, patch]
+        default: derive
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: version-${{ github.event.pull_request.number || inputs.pr }}
+  cancel-in-progress: true
+
+jobs:
+  bump:
+    name: version
+    runs-on: ubuntu-latest
+    steps:
+      - name: Resolve the pull request
+        id: pr
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ github.event.pull_request.number || inputs.pr }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$REPO/pulls/$PR" > /tmp/pr.json
+          if [ "$(jq -r .head.repo.full_name /tmp/pr.json)" != "$REPO" ]; then
+            echo "fork pull request: no branch here to check, skipping"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+          echo "ref=$(jq -r .head.ref /tmp/pr.json)" >> "$GITHUB_OUTPUT"
+          jq -r '[.labels[].name] | join(",")' /tmp/pr.json > /tmp/labels
+          jq -r .title /tmp/pr.json > /tmp/title
+          gh api "repos/$REPO/pulls/$PR/commits" --paginate --jq '.[].commit.message | @json' > /tmp/messages.jsonl
+
+      - name: Check out the pull request branch
+        if: steps.pr.outputs.skip == 'false'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.pr.outputs.ref }}
+          fetch-depth: 1
+
+      - uses: actions/setup-node@v4
+        if: steps.pr.outputs.skip == 'false'
+        with:
+          node-version: 20
+
+      - name: Check the version this pull request must carry
+        if: steps.pr.outputs.skip == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          FORCE: ${{ inputs.bump || 'derive' }}
+        run: |
+          set -euo pipefail
+          node - <<'JS'
+          const { execFileSync } = require('child_process');
+          const fs = require('fs');
+
+          const repo = process.env.REPO;
+          const force = (process.env.FORCE || 'derive').trim();
+          const fail = (m) => { console.error(m); process.exit(1); };
+          const gh = (...args) => execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+
+          const rank = { none: 0, patch: 1, minor: 2, major: 3 };
+          const CHIP = /color:#8d9ab8">v(\d+\.\d+\.\d+)</;
+
+          // base: the version main carries right now
+          let base = '';
+          try {
+            const b64 = gh('api', 'repos/' + repo + '/contents/VERSION?ref=main', '-q', '.content');
+            base = Buffer.from(b64.replace(/\s+/g, ''), 'base64').toString('utf8').trim();
+          } catch (e) {
+            const html = gh('api', 'repos/' + repo + '/contents/index.html?ref=main', '-H', 'Accept: application/vnd.github.raw');
+            const m = html.match(CHIP);
+            base = m ? m[1] : '';
+          }
+          if (!/^\d+\.\d+\.\d+$/.test(base)) fail('cannot read the current version from main: got "' + base + '"');
+
+          // the bump comes from the pull request title and its commits
+          const title = fs.readFileSync('/tmp/title', 'utf8').trim();
+          const commits = [title].concat(fs.readFileSync('/tmp/messages.jsonl', 'utf8')
+            .split('\n').filter((line) => line.trim()).map((line) => JSON.parse(line)))
+            .filter((m) => m && !m.includes('[skip version]'));
+          let bump = 'none';
+          for (const message of commits) {
+            const lines = message.split('\n');
+            const subject = lines[0];
+            const body = lines.slice(1).join('\n');
+            let b = 'none';
+            if (/^[a-z]+(\([^)]*\))?!:/.test(subject) || /(^|\n)BREAKING[ -]CHANGE:/.test(body)) b = 'major';
+            else if (/^feat(\([^)]*\))?:/.test(subject)) b = 'minor';
+            else if (/^fix(\([^)]*\))?:/.test(subject)) b = 'patch';
+            if (rank[b] > rank[bump]) bump = b;
+          }
+
+          // a label or the manual dispatch input says it outright
+          const labels = fs.readFileSync('/tmp/labels', 'utf8').split(',').map((s) => s.trim().toLowerCase());
+          for (const name of ['version:major', 'version:minor', 'version:patch', 'major', 'minor', 'patch']) {
+            if (labels.includes(name)) bump = name.replace('version:', '');
+          }
+          if (force !== 'derive') bump = force;
+
+          if (bump === 'none') {
+            console.log('no fix, feat or breaking commits here: this pull request carries no version bump');
+            process.exit(0);
+          }
+
+          const [maj, min, pat] = base.split('.').map(Number);
+          const next = bump === 'major' ? (maj + 1) + '.0.0'
+            : bump === 'minor' ? maj + '.' + (min + 1) + '.0'
+            : maj + '.' + min + '.' + (pat + 1);
+
+          // what the branch carries now
+          const current = fs.existsSync('VERSION') ? fs.readFileSync('VERSION', 'utf8').trim() : '';
+          const html = fs.readFileSync('index.html', 'utf8');
+          const chipMatch = html.match(CHIP);
+          const chip = chipMatch ? chipMatch[1] : '';
+          const chipLine = html.split('\n').findIndex((l) => CHIP.test(l)) + 1;
+          const chipSpan = (html.match(/<span[^>]*color:#8d9ab8[^>]*>v\d+\.\d+\.\d+<\/span>/) || [''])[0];
+          const wantedSpan = chipSpan ? chipSpan.replace(/v\d+\.\d+\.\d+/, 'v' + next) : '<span style="color:#8d9ab8">v' + next + '</span>';
+
+          if (current === next && chip === next) {
+            console.log('ok: VERSION and the chip both carry v' + next + ' (' + base + ' + ' + bump + ')');
+            process.exit(0);
+          }
+
+          fail([
+            '',
+            'This pull request must merge carrying v' + next + '.',
+            '',
+            '  main carries v' + base + ', and this is a ' + bump + ' bump, so the version has to',
+            '  be in the pull request itself. Two edits, both required:',
+            '',
+            '  1. VERSION (repository root)',
+            '     now: ' + (current ? 'v' + current : 'the file does not exist - create it'),
+            '     must contain exactly this one line:',
+            '         ' + next,
+            '',
+            '  2. index.html, line ' + chipLine + ' - the version chip in the intro paragraph',
+            '     now: v' + (chip || '(not found)'),
+            '     must read:',
+            '         ' + wantedSpan,
+            '',
+            '  Commit both to this branch. page check runs on the new commit and this check',
+            '  goes green; nothing else has to be done by hand.',
+            ''
+          ].join('\n'));
+          JS

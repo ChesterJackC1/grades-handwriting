@@ -1,0 +1,47 @@
+name: tag
+
+# Issue #31, second half: the bump is written on the pull request branch (see
+# version.yml), so by the time a commit lands on main it already carries the
+# new VERSION. This tags that commit. Tags are not covered by the branch
+# protection rule, so GITHUB_TOKEN can push them.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tag-main
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    name: tag the merge with its version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push the tag if it is new
+        run: |
+          set -euo pipefail
+          if [ ! -f VERSION ]; then
+            echo "no VERSION file on this commit: nothing to tag"
+            exit 0
+          fi
+          version=$(tr -d ' \n\r' < VERSION)
+          tag="v$version"
+          if git rev-parse -q --verify "refs/tags/$tag" > /dev/null; then
+            echo "$tag already exists"
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git tag -a "$tag" -m "$tag"
+          git push origin "$tag"
+          echo "tagged $tag at $(git rev-parse HEAD)"
