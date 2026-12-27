@@ -2081,8 +2081,12 @@ HWP.glyphFor = function (ch) {
   if (!set) return null;
   var list = set[ch];
   if (!list || !list.length) return null;
-  for (var i = 0; i < list.length; i++) if (list[i].dataURL) return list[i];
-  return null;
+  var usable = [], i;
+  for (i = 0; i < list.length; i++) if (list[i].dataURL) usable.push(list[i]);
+  if (!usable.length) return null;
+  /* a fresh pick every time the character is drawn, so the sheet carries the
+     variation his own hand has. A digit with one sample reuses it. */
+  return usable[Math.floor(Math.random() * usable.length) % usable.length];
 };
 HWP.dataUrlBytes = function (url) {
   var b64 = String(url).split(',')[1] || '';
