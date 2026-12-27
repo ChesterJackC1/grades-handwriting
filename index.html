@@ -195,8 +195,20 @@
       <span id="sampleStatus" class="muted"></span>
     </div>
     <div class="warn" id="cropWarn" hidden><span id="cropWarnTxt"></span> <button id="onlyBad" class="ghost small" style="margin-inline-start:8px">ورّيني هم بس</button></div>
+    <div class="row" id="cropSortRow">
+      <div class="field">
+        <label for="cropSort">ترتيب العرض</label>
+        <select id="cropSort">
+          <option value="attention" selected>محتاج مراجعة الأول</option>
+          <option value="low">ثقة قليلة الأول</option>
+          <option value="digit">حسب قيمة الرقم</option>
+          <option value="sheet">زي الورقة</option>
+        </select>
+      </div>
+      <button id="cropSkip" class="ghost small">تخطّي</button>
+    </div>
     <div class="crops" id="crops"></div>
-    <div class="muted" id="cropHint" style="margin-top:8px">كيبورد: علّم على أي حرف واضغط ٠-٩ (أو 0-9) — يسمّيه وينتقل للي بعده · S أو ص = صفر · G أو غ = غ · Backspace أو ← يرجع للي قبله ويمسحه · والقوايم تحت كل حرف شغالة للتعديل</div>
+    <div class="muted" id="cropHint" style="margin-top:8px">كيبورد: علّم على أي حرف واضغط ٠-٩ (أو 0-9) — يسمّيه وينتقل للي بعده · S أو ص = صفر · G أو غ = غ · الأسهم للتنقّل بس (يمين وشمال حرف، فوق وتحت صف) ومش بتغيّر أي حرف · Backspace يمسح اللي قبله ويرجع له · «تخطّي» ينتقل للحرف اللي بعده من غير ما يغيّر حاجة · والقوايم تحت كل حرف شغالة للتعديل</div>
     <div class="row" style="margin-top:10px">
       <button id="useGlyphs" class="small" disabled>استخدم خطي ده</button>
       <button id="saveSet" class="ghost small" disabled>حفظ مجموعة الحروف</button>
@@ -2766,8 +2778,28 @@ HW.download = function (blob, filename) {
     if (cv) drawPreview(cv, c, set);
     var named = (state.sampleCrops || []).filter(function (x) { return x.label; }).length;
     $('useGlyphs').disabled = !named;
-    $('sampleStatus').textContent = named + ' من ' + (state.sampleCrops || []).length + ' متسمّى — كمل بالكيبورد أو صحّح من القايمة';
+    $('sampleStatus').textContent = named + ' من ' + (state.sampleCrops || []).length + ' متسمّى — كمل بالكيبورد أو صحّح من القايمة' + sortNote();
     refreshOutliers();
+  }
+  /* how many tiles share a row, so up and down can move a whole row. Taken from
+     the tiles themselves when the grid is on screen, and from the grid's own
+     columns when it is not. */
+  function tilesPerRow() {
+    var tiles = document.querySelectorAll('#crops .crop');
+    if (!tiles.length) return 1;
+    var top = tiles[0].offsetTop, n = 0, i;
+    for (i = 0; i < tiles.length; i++) { if (tiles[i].offsetTop === top) n++; else break; }
+    if (n > 1) return n;
+    var box = $('crops');
+    var cols = box && getComputedStyle(box).gridTemplateColumns;
+    var c = cols ? cols.split(' ').filter(function (x) { return x; }).length : 0;
+    return c > 1 ? c : 1;
+  }
+  function focusTile(i) {
+    var view = state.view || [];
+    if (!view.length) return;
+    var c = view[Math.max(0, Math.min(view.length - 1, i))];
+    if (c && c.__tile) c.__tile.focus();
   }
   function onCropKey(ev, i) {
     /* i is the position in the order the tiles are shown, so the keyboard moves
@@ -2776,13 +2808,24 @@ HW.download = function (blob, filename) {
     if (!crops.length) return;
     var t = ev.target;
     if (t && (t.tagName === 'SELECT' || t.tagName === 'INPUT')) return;  /* the control keeps its own keys */
-    if (ev.key === 'Backspace' || ev.key === 'ArrowLeft' || ev.key === 'ArrowUp' || ev.key === 'Delete') {
+    /* the arrows only move: they never change a value */
+    if (ev.key === 'ArrowRight') { ev.preventDefault(); focusTile(i + 1); return; }
+    if (ev.key === 'ArrowLeft') { ev.preventDefault(); focusTile(i - 1); return; }
+    if (ev.key === 'ArrowDown') { ev.preventDefault(); focusTile(i + tilesPerRow()); return; }
+    if (ev.key === 'ArrowUp') { ev.preventDefault(); focusTile(i - tilesPerRow()); return; }
+    if (ev.key === 'Backspace') {      /* unchanged: clear the tile before and go to it */
       ev.preventDefault();
-      var j = (ev.key === 'Delete') ? i : Math.max(0, i - 1);
-      var cj = crops[j];
+      var cj = crops[Math.max(0, i - 1)];
       if (!cj) return;
       setCropLabel(cj, cj.__tile, '');
       if (cj.__tile) cj.__tile.focus();
+      return;
+    }
+    if (ev.key === 'Delete') {         /* unchanged: clear this tile, stay on it */
+      ev.preventDefault();
+      var cc = crops[i];
+      if (!cc) return;
+      setCropLabel(cc, cc.__tile, '');
       return;
     }
     var lab = keyToLabel(ev);
@@ -2791,26 +2834,77 @@ HW.download = function (blob, filename) {
     var c = crops[i];
     if (!c) return;
     setCropLabel(c, c.__tile, lab);
-    var n = Math.min(crops.length - 1, i + 1);
-    if (n !== i && crops[n].__tile) crops[n].__tile.focus();
+    focusTile(i + 1);
+  }
+  /* the skip button: move on without changing anything, the same step the right
+     arrow takes */
+  function skipTile() {
+    var view = state.view || [];
+    if (!view.length) return;
+    var tiles = view.map(function (c) { return c.__tile; });
+    var cur = tiles.indexOf(document.activeElement);
+    focusTile(cur < 0 ? 0 : cur + 1);
+  }
+  /* a new order redraws the grid; the labels, offsets and previews stay on the
+     crops, so nothing is lost by reordering */
+  function onSortChange() {
+    if (!state.sampleCrops || !state.sampleCrops.length) return;
+    cropGrid(state.sampleCrops);
+    if (state.statusBase) $('sampleStatus').textContent = state.statusBase + sortNote();
   }
 
   /* ---- the order the tiles are shown in.
-     The crops that need his eye come first: the ignored ones, then the ones the
-     page is not sure of, then the rest. Inside each group the paper's own order
-     is kept, so the grid still reads like his sheet. This is a sort and not a
-     filter: every crop keeps its tile and the counts stay what they were. */
+     Four orders, chosen from the select above the grid. The default is the one
+     that puts the crops needing his eye on top: the ignored ones, then the ones
+     the page is not sure of, then the rest. Inside each group the paper's own
+     order is kept, so the grid still reads like his sheet. This is a sort and
+     not a filter: every crop keeps its tile and the counts stay what they were. */
   var LOW_CONF = 0.9;            /* the same cutoff the reading uses */
+  var SORT_NAMES = {
+    attention: 'محتاج مراجعة الأول',
+    low: 'ثقة قليلة الأول',
+    digit: 'حسب قيمة الرقم',
+    sheet: 'زي الورقة'
+  };
+  var DIGIT_ORDER = ['\u0660','\u0661','\u0662','\u0663','\u0664','\u0665','\u0666','\u0667','\u0668','\u0669'];
+  /* the number already on the tile: the reading's confidence when the model read
+     the square, the shape matcher's score otherwise */
+  function confOf(c) {
+    return (c.ocr && c.ocr.text) ? c.ocr.conf : (c.score === undefined ? 1 : c.score);
+  }
   function attentionGroup(c) {
     if (!c.label) return 0;
-    var conf = (c.ocr && c.ocr.text) ? c.ocr.conf : (c.score === undefined ? 1 : c.score);
-    return conf < LOW_CONF ? 1 : 2;
+    return confOf(c) < LOW_CONF ? 1 : 2;
   }
-  function sortedCrops(crops) {
-    var out = crops.map(function (c, i) { return { c: c, i: i, g: attentionGroup(c) }; });
-    out.sort(function (a, b) { return (a.g - b.g) || (a.i - b.i); });
+  /* ٠..٩ by value, then غ, then صفر; -1 is an ignored tile, which stays on top
+     in this order so a mistake is never buried among the digits that read fine */
+  function digitRank(label) {
+    var i = DIGIT_ORDER.indexOf(label);
+    if (i >= 0) return i;
+    if (label === '\u063a') return 10;
+    if (label === '\u0635\u0641\u0631') return 11;
+    return 12;
+  }
+  function sortMode() {
+    var el = $('cropSort');
+    return (el && el.value) || 'attention';
+  }
+  function sortedCrops(crops, mode) {
+    var out = crops.map(function (c, i) { return { c: c, i: i }; });
+    if (mode === 'low') {
+      out.sort(function (a, b) { return (confOf(a.c) - confOf(b.c)) || (a.i - b.i); });
+    } else if (mode === 'digit') {
+      out.sort(function (a, b) {
+        var ra = a.c.label ? digitRank(a.c.label) : -1;
+        var rb = b.c.label ? digitRank(b.c.label) : -1;
+        return (ra - rb) || (a.i - b.i);
+      });
+    } else if (mode !== 'sheet') {
+      out.sort(function (a, b) { return (attentionGroup(a.c) - attentionGroup(b.c)) || (a.i - b.i); });
+    }
     return out.map(function (x) { return x.c; });
   }
+  function sortNote() { return ' · مرتب: ' + (SORT_NAMES[sortMode()] || SORT_NAMES.attention); }
 
   function cropGrid(crops) {
     var box = $('crops');
@@ -2821,7 +2915,7 @@ HW.download = function (blob, filename) {
     var gridSet = setFromCrops(false);   /* one set for every tile in this grid */
     /* the tiles are built in the attention order, so the DOM order, the visual
        order and the tab order are the same thing */
-    var view = sortedCrops(crops);
+    var view = sortedCrops(crops, sortMode());
     state.view = view;
     view.forEach(function (c, i) {
       c.__i = i;
@@ -3003,10 +3097,11 @@ HW.download = function (blob, filename) {
     var named = crops.filter(function (c) { return c.label; }).length;
     var how = mode === 'template' ? 'نموذج مطبوع' : mode === 'seq' ? 'بالترتيب' : 'تخمين الشكل';
     var readByModel = crops.filter(function (c) { return c.fromOCR; }).length;
-    $('sampleStatus').textContent = crops.length + ' حرف اتقطّع، ' + named + ' متسمّى (' + how + ')' +
+    state.statusBase = crops.length + ' حرف اتقطّع، ' + named + ' متسمّى (' + how + ')' +
       (readByModel ? '، ' + readByModel + ' منهم قرأهم الموديل' : '') +
       ' — راجعهم وصحّح أي حرف غلط' +
       (crops.length - named ? '، و' + (crops.length - named) + ' محتاجين تسمية' : '');
+    $('sampleStatus').textContent = state.statusBase + sortNote();
     $('useGlyphs').disabled = !named;
   }
 
@@ -3069,6 +3164,8 @@ HW.download = function (blob, filename) {
     $('readSample').onclick = readSample;
     $('onlyBad').onclick = toggleOnlyBad;
     $('orderSel').onchange = function () { applyOrder(this.value); };
+    $('cropSort').onchange = onSortChange;
+    $('cropSkip').onclick = skipTile;
     $('getTemplate').onclick = function () {
       var b = window.HW_TEMPLATE;
       if (!b) { status('النموذج مش موجود في النسخة دي.'); return; }
