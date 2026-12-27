@@ -70,7 +70,7 @@
 <body>
 <header>
   <h1>كشف درجات بخط اليد</h1>
-  <p>ارفع شيت الإكسل، اختار أعمدة الدرجات، ونزّل كشف PDF مطابق للشيت لكن الدرجات مكتوبة بخط اليد بقلم أزرق. <span style="color:#8d9ab8">v2.2.1</span></p>
+  <p>ارفع شيت الإكسل، اختار أعمدة الدرجات، ونزّل كشف PDF مطابق للشيت لكن الدرجات مكتوبة بخط اليد بقلم أزرق. <span style="color:#8d9ab8">v2.3.0</span></p>
 </header>
 <main>
   <section class="card" id="s1">
@@ -2001,41 +2001,87 @@ HWP.renderMap = function () {
     HWP.state.map = HWP.defaultMap(HWP.state.cols, sheet);
     if (saved) HWP.state.map.forEach(function (m, i) { m.sheet = saved[i] < 0 ? null : saved[i]; m.by = 'saved'; });
   }
-  var html = ['<div class="muted" style="margin:10px 0 6px">كل عمود في الكشف: اسمه في الكشف، والعمود اللي هياخد منه في الشيت. اللي مش محتاجه سيبه «تجاهل».</div>'];
-  html.push('<div style="display:grid;grid-template-columns:1fr;gap:6px">');
-  HWP.state.map.forEach(function (m, i) {
-    var opts = ['<option value="-1">تجاهل (مفيش كتابة)</option>'];
-    sheet.forEach(function (sc) {
-      opts.push('<option value="' + sc.c + '"' + (m.sheet === sc.c ? ' selected' : '') + '>' +
-        sc.letter + ' — ' + (sc.header || '(من غير عنوان)') + (sc.samples.length ? ' (' + sc.samples.join(' / ') + ')' : '') + '</option>');
-    });
-    var sample = '';
-    if (m.sheet !== null && window.__hw && window.__hw.state.model) {
-      var vals = [];
-      for (var r = 0; r <= Math.min(window.__hw.state.model.maxR, 40) && vals.length < 4; r++) {
-        var v = HWP.valueFor(window.__hw.state.model, window.__hw.state.book.styles, r, m.sheet);
-        if (v) vals.push(v);
-      }
-      sample = vals.join(' · ');
+  function sheetColOf(c) {
+    for (var k = 0; k < sheet.length; k++) if (sheet[k].c === c) return sheet[k];
+    return null;
+  }
+  function samplesOf(col) {
+    var vals = [];
+    if (col === null || !window.__hw || !window.__hw.state.model) return '';
+    for (var r = 0; r <= Math.min(window.__hw.state.model.maxR, 40) && vals.length < 3; r++) {
+      var v = HWP.valueFor(window.__hw.state.model, window.__hw.state.book.styles, r, col);
+      if (v) vals.push(v);
     }
-    html.push('<div class="row" style="align-items:center;gap:8px;border:1px solid var(--line);border-radius:8px;padding:6px 8px">' +
-      '<b style="min-width:150px;text-align:right">' + (m.col.header || ('عمود ' + (i + 1))) + '</b>' +
-      '<select data-i="' + i + '" style="min-width:230px">' + opts.join('') + '</select>' +
-      '<span class="muted">' + (sample ? 'هيتكتب: ' + sample : '') + (m.by === 'order' ? ' — بالترتيب (الاسم مش متطابق)' : '') + '</span>' +
-      '</div>');
-  });
-  html.push('</div>');
-  box.innerHTML = html.join('');
-  Array.prototype.forEach.call(box.querySelectorAll('select'), function (sel) {
-    sel.onchange = function () {
-      var i = +sel.getAttribute('data-i');
-      HWP.state.map[i].sheet = +sel.value < 0 ? null : +sel.value;
-      HWP.state.map[i].by = 'manual';
-      HWP.saveMap();
-      HWP.renderMap();
-      HWP.doPreview();
+    return vals.join(' · ');
+  }
+  /* one card per template column, the same card the sheet columns use */
+  function card(i) {
+    var m = HWP.state.map[i];
+    var sc = m.sheet === null ? null : sheetColOf(m.sheet);
+    var opts = ['<option value="-1">تجاهل (مفيش كتابة)</option>'];
+    sheet.forEach(function (s2) {
+      opts.push('<option value="' + s2.c + '"' + (m.sheet === s2.c ? ' selected' : '') + '>' +
+        s2.letter + ' — ' + (s2.header || '(من غير عنوان)') + '</option>');
+    });
+    var d = document.createElement('div');
+    d.className = 'col' + (m.sheet === null ? ' rest' : '') + (m.sheet === null ? '' : ' on');
+    d.innerHTML =
+      '<label><input type="checkbox" data-i="' + i + '"' + (m.sheet !== null ? ' checked' : '') + '>' +
+      '<span><b>' + (m.col.header || ('عمود ' + (i + 1))) + '</b>' +
+      '<span class="samp">' + (sc ? ('هيتكتب في: ' + sc.letter + ' — ' + (sc.header || '(من غير عنوان)')) : 'مش هيتكتب') + '</span>' +
+      '<span class="samp">' + (sc ? (samplesOf(m.sheet) || '—') : '—') + (m.by === 'order' ? ' • بالترتيب (الاسم مش متطابق)' : '') + '</span></span></label>' +
+      '<select data-i="' + i + '" style="width:100%;margin-top:6px;font-size:12px">' + opts.join('') + '</select>';
+    var cb = d.querySelector('input');
+    cb.onchange = function () {
+      if (cb.checked) {
+        var auto = HWP.defaultMap([m.col], sheet);
+        var pick = auto && auto[0] ? auto[0].sheet : null;
+        if (pick === null || pick === undefined) { cb.checked = false; m.sheet = null; m.by = 'manual'; }
+        else { m.sheet = pick; m.by = 'manual'; }
+      } else {
+        m.sheet = null;
+        m.by = 'manual';
+      }
+      HWP.saveMap(); HWP.renderMap(); HWP.doPreview();
     };
-  });
+    var sel = d.querySelector('select');
+    sel.onchange = function () {
+      m.sheet = +sel.value < 0 ? null : +sel.value;
+      m.by = 'manual';
+      HWP.saveMap(); HWP.renderMap(); HWP.doPreview();
+    };
+    return d;
+  }
+  var mapped = [], ignored = [];
+  HWP.state.map.forEach(function (m, i) { (m.sheet === null ? ignored : mapped).push(i); });
+  box.innerHTML = '';
+  var note = document.createElement('div');
+  note.className = 'muted';
+  note.style.cssText = 'margin:10px 0 6px';
+  note.textContent = 'كل عمود في الكشف، والعمود اللي هياخد منه في الشيت. علّم على اللي عايزه، وشيل العلامة من اللي مش محتاجه.';
+  box.appendChild(note);
+  var h1 = document.createElement('div');
+  h1.className = 'ghead';
+  h1.innerHTML = '<b>أعمدة هتتكتب</b> <span class="muted">(' + mapped.length + ' عمود)</span>';
+  box.appendChild(h1);
+  var g1 = document.createElement('div');
+  g1.className = 'cols-grid';
+  if (mapped.length) mapped.forEach(function (i) { g1.appendChild(card(i)); });
+  else { var e1 = document.createElement('div'); e1.className = 'muted'; e1.textContent = 'مفيش عمود متعلّم — علّم على اللي عايز تكتبه.'; g1.appendChild(e1); }
+  box.appendChild(g1);
+  if (ignored.length) {
+    var det = document.createElement('details');
+    det.style.marginTop = '10px';
+    var sum = document.createElement('summary');
+    sum.className = 'ghead';
+    sum.innerHTML = '<b>أعمدة مش متطابقة</b> <span class="muted">(' + ignored.length + ' عمود) — بتتطبع زي ما هي</span>';
+    det.appendChild(sum);
+    var g2 = document.createElement('div');
+    g2.className = 'cols-grid';
+    ignored.forEach(function (i) { g2.appendChild(card(i)); });
+    det.appendChild(g2);
+    box.appendChild(det);
+  }
 };
 
 /* ---- page 1 with the cells that will be written marked ---- */
