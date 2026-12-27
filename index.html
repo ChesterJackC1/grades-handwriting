@@ -2068,7 +2068,9 @@ HWP.doPreview = async function () {
     ok = inkAt(first.x, first.y) && inkAt(first.x + first.w, first.y) &&
          inkAt(first.x, first.y + first.h) && inkAt(first.x + first.w, first.y + first.h);
   }
-  if (st) st.textContent = 'معاينة الصفحة الأولى — ' + (cols.length * S.rows.length) + ' خانة هتتكتب' +
+  var total = cols.length * S.rows.length;
+  if (st) st.textContent = 'معاينة الصفحة الأولى — ' +
+    (n === total ? total + ' خانة هتتكتب' : n + ' في الصفحة دي من ' + total) +
     (ok ? '' : ' — العلامات مش على خطوط الجدول');
   return ok;
 };
