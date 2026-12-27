@@ -256,7 +256,6 @@
         <button id="upReshuffle" class="ghost small">شكل مختلف</button>
         <button id="pdfDl" class="small" disabled>تحميل</button>
         <button id="pdfPrint" class="ghost small" disabled>اطبع</button>
-        <button id="pdfWrite" class="small" disabled>اكتب الدرجات</button>
       </div>
       <div class="row" id="upPager" hidden>
         <button id="upPrev" class="ghost small">السابق</button>
@@ -2042,12 +2041,14 @@ HWP.renderMap = function () {
         m.sheet = null;
         m.by = 'manual';
       }
+      HWP.invalidateOut();
       HWP.saveMap(); HWP.renderMap(); HWP.doPreview();
     };
     var sel = d.querySelector('select');
     sel.onchange = function () {
       m.sheet = +sel.value < 0 ? null : +sel.value;
       m.by = 'manual';
+      HWP.invalidateOut();
       HWP.saveMap(); HWP.renderMap(); HWP.doPreview();
     };
     return d;
@@ -2281,38 +2282,45 @@ HWP.print = function () {
   var w = window.open(url, '_blank');
   if (w) setTimeout(function () { try { w.focus(); w.print(); } catch (e) {} }, 2000);
 };
-HWP.doWrite = async function () {
-  var st = document.getElementById('pdfStatus'), btn = document.getElementById('pdfWrite');
+/* nothing upstream can leave a stale file on the buttons */
+HWP.invalidateOut = function () {
+  var S = HWP.state;
+  S.outBytes = null; S.placed = []; S.drawn = 0;
+  var dl = document.getElementById('pdfDl'), pr = document.getElementById('pdfPrint');
+  if (dl) dl.disabled = true;
+  if (pr) pr.disabled = true;
+};
+
+/* «معاينة الملف» on the upload tab: write the grades and show the file. The
+   write is the preview, so the button row keeps the five controls and nothing
+   else; download and print act on what this produced. */
+HWP.doPreviewWrite = async function () {
+  var st = document.getElementById('pdfStatus');
+  var miss = document.getElementById('pdfMiss');
+  var dl = document.getElementById('pdfDl'), pr = document.getElementById('pdfPrint');
+  HWP.invalidateOut();
+  if (miss) { miss.hidden = true; miss.innerHTML = ''; }
   try {
-    if (st) st.textContent = 'جاري كتابة الدرجات…';
-    if (btn) btn.disabled = true;
+    if (st) st.innerHTML = '<span class="spin"></span> جاري كتابة الدرجات…';
+    await new Promise(function (r) { setTimeout(r, 30); });
     var r = await HWP.write();
     await HWP.showResult();
-    var out = document.getElementById('pdfOut');
-    if (out) out.hidden = false;
-    var miss = document.getElementById('pdfMiss');
-    if (miss) {
-      var bits = [];
-      if (r.missPdf) bits.push(r.missPdf + ' كود في الكشف مش موجود في الشيت (صفّه فضل فاضي)');
-      if (r.missSheet) bits.push(r.missSheet + ' كود في الشيت مش موجود في الكشف');
-      if (r.blanks) bits.push(r.blanks + ' خانة فيها قيمة من غير حرف في مجموعة خطك');
-      if (r.typedCells) bits.push(r.typedCells + ' خانة فيها حرف مش في مجموعة خطك اتكتب بالخط العادي: ' + r.typedSeen);
-      miss.innerHTML = bits.join(' · ');
-      miss.hidden = !bits.length;
-    }
+    if (dl) dl.disabled = false;
+    if (pr) pr.disabled = false;
     if (st) st.textContent = 'اتكتبت ' + r.drawn + ' خانة — الصفحة الأولى من الملف الناتج تحت.';
-    if (btn) { btn.disabled = false; btn.textContent = 'نزّل الكشف بخط اليد'; }
-  } catch (e) {
-    if (st) st.textContent = e.message;
-    /* no dead end: say it where the buttons are, and point at the step that fixes it */
-    var miss2 = document.getElementById('pdfMiss');
-    if (miss2) {
-      miss2.innerHTML = e.message + ' — <a href="#s4">روح لقسم 4 واقرأ خطك من صورة</a>';
-      miss2.hidden = false;
+    var bits = [];
+    if (r.missPdf) bits.push(r.missPdf + ' كود في الكشف مش موجود في الشيت (صفّه فضل فاضي)');
+    if (r.missSheet) bits.push(r.missSheet + ' كود في الشيت مش موجود في الكشف');
+    if (r.blanks) bits.push(r.blanks + ' خانة فيها قيمة من غير حرف في مجموعة خطك');
+    if (r.typedCells) bits.push(r.typedCells + ' خانة فيها حرف مش في مجموعة خطك اتكتب بالخط العادي: ' + r.typedSeen);
+    if (miss) { miss.innerHTML = bits.join(' · '); miss.hidden = !bits.length; }
+  } catch (err) {
+    /* the failure belongs where he is looking, in the preview area */
+    if (st) st.textContent = '';
+    if (miss) {
+      miss.innerHTML = 'الكتابة وقفت: ' + err.message + ' — <a href="#s4">روح لقسم 4 واقرأ خطك من صورة</a>';
+      miss.hidden = false;
     }
-    var out2 = document.getElementById('pdfOut');
-    if (out2) out2.hidden = true;
-    if (btn) btn.disabled = false;
   }
 };
 
@@ -2382,13 +2390,13 @@ HWP.doWrite = async function () {
       if (g('pdfPrint')) g('pdfPrint').disabled = true;
       var S = window.HWP && window.HWP.state;
       if (S) { S.outBytes = null; S.placed = []; }
-      if (g('pdfWrite') && !g('pdfWrite').disabled) g('pdfWrite').click();
+      if (g('pdfPrev')) g('pdfPrev').click();
     };
     g('genPrint').onclick = function () {
       g('dl').click();
       g('status').textContent = 'الملف نزل، افتحه واطبع — أو استخدم زر الطباعة جوه عارض الـPDF.';
     };
-    g('upEmpty').onclick = function () { g('pdfPrev').click(); };
+    g('upEmpty').onclick = function () { if (window.HWP && HWP.doPreview) HWP.doPreview(); };
     function upPage(i2) {
       var S = window.HWP && window.HWP.state;
       if (!S || !S.bytes) return;
@@ -2425,7 +2433,7 @@ HWP.init = function () {
     } catch (e) { if (st) st.textContent = e.message; }
   };
   var p = document.getElementById('pdfPrev');
-  if (p) p.onclick = HWP.doPreview;
+  if (p) p.onclick = HWP.doPreviewWrite;
   var dlb = document.getElementById('pdfDl');
   if (dlb) dlb.onclick = function () { HWP.download(); };
   var prb = document.getElementById('pdfPrint');
