@@ -70,7 +70,7 @@
 <body>
 <header>
   <h1>كشف درجات بخط اليد</h1>
-  <p>ارفع شيت الإكسل، اختار أعمدة الدرجات، ونزّل كشف PDF مطابق للشيت لكن الدرجات مكتوبة بخط اليد بقلم أزرق. <span style="color:#8d9ab8">v2.0.1</span></p>
+  <p>ارفع شيت الإكسل، اختار أعمدة الدرجات، ونزّل كشف PDF مطابق للشيت لكن الدرجات مكتوبة بخط اليد بقلم أزرق. <span style="color:#8d9ab8">v2.0.2</span></p>
 </header>
 <main>
   <section class="card" id="s1">
@@ -1656,6 +1656,17 @@ window.HWP = (function () {
   }
   function mid(w) { return (w.y0 + w.y1) / 2; }
 
+  /* the PDF's text layer hands each run over in the order it is drawn, left to
+     right, so an Arabic word arrives with its letters the wrong way round.
+     Turn a drawn run back into reading order: reverse it, then put the digit
+     and latin runs back the way they read. */
+  function unvisual(s) {
+    var t = String(s == null ? '' : s);
+    if (!/[\u0600-\u06FF]/.test(t)) return t;
+    return t.split('').reverse().join('')
+      .replace(/[0-9A-Za-z\u0660-\u0669]+/g, function (m) { return m.split('').reverse().join(''); });
+  }
+
   async function readTemplate(file) {
     await load();
     var buf = await file.arrayBuffer();
@@ -1721,7 +1732,7 @@ window.HWP = (function () {
         if (!col.parts) return;
         /* right to left, which is the order it reads in */
         col.header = col.parts.sort(function (a, b) { return b.x0 - a.x0; })
-          .map(function (w) { return w.str; }).join(' ').trim();
+          .map(function (w) { return unvisual(w.str); }).join(' ').trim();
       });
     }
     /* the other pages: same rules, their own rows */
