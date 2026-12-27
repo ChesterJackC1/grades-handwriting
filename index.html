@@ -232,11 +232,6 @@
         <button id="genPrint" class="ghost small" disabled>اطبع</button>
         <button id="reshuffle" class="ghost small" disabled>شكل مختلف</button>
       </div>
-      <div class="row" id="genPager" hidden>
-        <button id="genPrev" class="ghost small">السابق</button>
-        <span id="genPage" class="muted"></span>
-        <button id="genNext" class="ghost small">التالي</button>
-      </div>
       <span id="status" class="muted"></span>
       <div id="stat" class="stat hidden"></div>
       <div id="warnBox" class="warn hidden"></div>
@@ -257,13 +252,9 @@
         <button id="pdfDl" class="small" disabled>تحميل</button>
         <button id="pdfPrint" class="ghost small" disabled>اطبع</button>
       </div>
-      <div class="row" id="upPager" hidden>
-        <button id="upPrev" class="ghost small">السابق</button>
-        <span id="upPage" class="muted"></span>
-        <button id="upNext" class="ghost small">التالي</button>
-      </div>
       <div id="pdfMiss" class="warn hidden"></div>
-      <canvas id="pdfCanvas" class="hidden" style="max-width:100%;border:1px solid var(--line);border-radius:8px;margin-top:10px"></canvas>
+      <canvas id="pdfCanvas" class="hidden"></canvas>
+      <div id="pdfPages"></div>
     </div>
   </section>
 </main>
@@ -2231,33 +2222,41 @@ HWP.write = async function () {
 };
 
 /* the written file, shown back as a picture of page 1, and offered for download */
+/* every page of the written file, in one scroll: the button says «معاينة الملف»,
+   so it shows the file. Pages are painted in order with a yield between them so
+   a long document does not lock the page while the rest arrive. */
 HWP.showResult = async function () {
-  var S = HWP.state, cv = document.getElementById('pdfCanvas');
-  if (!cv || !S.pageCanvas) return;
-  /* the output is the original page plus the writing, so the preview is drawn
-     the same way. pdf.js re-renders a re-saved file with substituted fonts,
-     which is not what the file looks like in a PDF reader. */
-  var src = S.pageCanvas, sc = S.scale;
-  cv.width = src.width; cv.height = src.height;
-  cv.classList.remove('hidden');
-  var cx = cv.getContext('2d');
-  cx.drawImage(src, 0, 0);
+  var S = HWP.state, box = document.getElementById('pdfPages');
+  if (!box || !S.bytes) return;
+  box.innerHTML = '';
+  var doc = await window.pdfjsLib.getDocument({ data: S.bytes.slice(0) }).promise;
   var imgs = {};
-  var list = (S.placed || []).filter(function (p) { return p.n === 1; });
-  await Promise.all(list.map(function (p) {
-    if (imgs[p.url]) return null;
-    return new Promise(function (res) {
-      var im = new Image();
-      im.onload = function () { imgs[p.url] = im; res(); };
-      im.onerror = function () { res(); };
-      im.src = p.url;
+  for (var n = 1; n <= doc.numPages; n++) {
+    var page = await doc.getPage(n);
+    var vp = page.getViewport({ scale: S.scale });
+    var cv = document.createElement('canvas');
+    cv.width = vp.width; cv.height = vp.height;
+    cv.style.cssText = 'display:block;width:100%;max-width:100%;border:1px solid var(--line);border-radius:8px;margin-top:10px';
+    box.appendChild(cv);
+    await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+    var cx = cv.getContext('2d');
+    var list = (S.placed || []).filter(function (p) { return p.n === n; });
+    var need = list.filter(function (p) { return p.url && !imgs[p.url]; });
+    await Promise.all(need.map(function (p) {
+      return new Promise(function (res) {
+        var im = new Image();
+        im.onload = function () { imgs[p.url] = im; res(); };
+        im.onerror = function () { res(); };
+        im.src = p.url;
+      });
+    }));
+    list.forEach(function (p) {
+      var im = imgs[p.url];
+      if (!im) return;
+      cx.drawImage(im, p.x * S.scale, p.yTop * S.scale, p.w * S.scale, p.h * S.scale);
     });
-  }));
-  list.forEach(function (p) {
-    var im = imgs[p.url];
-    if (!im) return;
-    cx.drawImage(im, p.x * sc, p.yTop * sc, p.w * sc, p.h * sc);
-  });
+    await new Promise(function (r) { setTimeout(r, 0); });
+  }
 };
 
 HWP.download = function () {
@@ -2346,21 +2345,7 @@ HWP.doPreviewWrite = async function () {
     }
     g('tabGen').onclick = function () { pane('gen'); };
     g('tabUp').onclick = function () { pane('up'); };
-    var genIdx = 0, upIdx = 0;
-    function showGen(i2) {
-      var list = [].slice.call(g('pages').querySelectorAll('canvas'));
-      if (!list.length) return;
-      genIdx = Math.max(0, Math.min(list.length - 1, i2));
-      list.forEach(function (cv, k) {
-        var box = cv.closest('.pg');
-        if (box) box.classList.toggle('hidden', k !== genIdx);
-      });
-      g('genPager').hidden = list.length < 2;
-      g('genPage').textContent = 'صفحة ' + (genIdx + 1) + ' من ' + list.length;
-    }
-    g('genPrev').onclick = function () { showGen(genIdx - 1); };
-    g('genNext').onclick = function () { showGen(genIdx + 1); };
-    new MutationObserver(function () { genIdx = 0; showGen(0); }).observe(g('pages'), { childList: true });
+
     g('genEmpty').onclick = function () {
       var st = window.__hw && window.__hw.state;
       if (!st || !st.model) { g('status').textContent = 'ارفع شيت الإكسل الأول.'; return; }
@@ -2395,17 +2380,7 @@ HWP.doPreviewWrite = async function () {
       g('status').textContent = 'الملف نزل، افتحه واطبع — أو استخدم زر الطباعة جوه عارض الـPDF.';
     };
     g('upEmpty').onclick = function () { if (window.HWP && HWP.doPreview) HWP.doPreview(); };
-    function upPage(i2) {
-      var S = window.HWP && window.HWP.state;
-      if (!S || !S.bytes) return;
-      var total = (S.pages || []).length || 1;
-      upIdx = Math.max(0, Math.min(total - 1, i2));
-      g('upPager').hidden = total < 2;
-      g('upPage').textContent = 'صفحة ' + (upIdx + 1) + ' من ' + total;
-      if (window.HWP.showPage) window.HWP.showPage(upIdx + 1);
-    }
-    g('upPrev').onclick = function () { upPage(upIdx - 1); };
-    g('upNext').onclick = function () { upPage(upIdx + 1); };
+
   }
   boot();
 })();
