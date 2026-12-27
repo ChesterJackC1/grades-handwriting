@@ -2307,7 +2307,7 @@ HWP.doPreviewWrite = async function () {
     await HWP.showResult();
     if (dl) dl.disabled = false;
     if (pr) pr.disabled = false;
-    if (st) st.textContent = 'اتكتبت ' + r.drawn + ' خانة — الصفحة الأولى من الملف الناتج تحت.';
+    if (st) st.textContent = '';
     var bits = [];
     if (r.missPdf) bits.push(r.missPdf + ' كود في الكشف مش موجود في الشيت (صفّه فضل فاضي)');
     if (r.missSheet) bits.push(r.missSheet + ' كود في الشيت مش موجود في الكشف');
@@ -2316,11 +2316,9 @@ HWP.doPreviewWrite = async function () {
     if (miss) { miss.innerHTML = bits.join(' · '); miss.hidden = !bits.length; }
   } catch (err) {
     /* the failure belongs where he is looking, in the preview area */
-    if (st) st.textContent = '';
-    if (miss) {
-      miss.innerHTML = 'الكتابة وقفت: ' + err.message + ' — <a href="#s4">روح لقسم 4 واقرأ خطك من صورة</a>';
-      miss.hidden = false;
-    }
+    /* the sheet preview reports a failure in its status line; this one does the same */
+    if (st) st.textContent = 'حصل خطأ في الكتابة: ' + err.message;
+    if (miss) miss.hidden = true;
   }
 };
 
