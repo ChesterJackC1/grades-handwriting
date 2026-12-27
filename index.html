@@ -72,7 +72,7 @@
 <body>
 <header>
   <h1>كشف درجات بخط اليد</h1>
-  <p>ارفع شيت الإكسل، اختار أعمدة الدرجات، ونزّل كشف PDF مطابق للشيت لكن الدرجات مكتوبة بخط اليد بقلم أزرق. <span style="color:#8d9ab8">v2.4.5</span></p>
+  <p>ارفع شيت الإكسل، اختار أعمدة الدرجات، ونزّل كشف PDF مطابق للشيت لكن الدرجات مكتوبة بخط اليد بقلم أزرق. <span style="color:#8d9ab8">v2.4.6</span></p>
 </header>
 <main>
   <section class="card" id="s1">
@@ -2156,7 +2156,12 @@ HWP.write = async function () {
   await HWP.load();
   var PDFLib = window.PDFLib, hw = window.__hw, S = HWP.state;
   if (!S.rows.length) throw new Error('اقرأ الكشف الأول.');
-  if (!hw.state.glyphSet) throw new Error('لازم تقرأ خطك من صورة الأول — قسم 4.');
+  /* no glyph set is not a reason to refuse. The cells are still written, and the
+     fallback is the canvas text path - the same renderer the sheet preview uses
+     for a font style - which draws through the browser's shaper, so the Arabic
+     stays joined. Nothing here goes through a PDF text operator, which would not
+     shape it. */
+  var plain = !hw.state.glyphSet;
   var m = HWP.matchAll();
   var doc = await PDFLib.PDFDocument.load(S.bytes);
   var pages = doc.getPages();
@@ -2218,7 +2223,7 @@ HWP.write = async function () {
   S.drawn = drawn;
   S.blanks = blanks;
   S.match = m;
-  return { drawn: drawn, blanks: blanks, typedCells: typedCells, typedSeen: Object.keys(typedSeen).join(' '), missPdf: m.missPdf.length, missSheet: m.missSheet.length };
+  return { drawn: drawn, blanks: blanks, plain: plain, typedCells: typedCells, typedSeen: Object.keys(typedSeen).join(' '), missPdf: m.missPdf.length, missSheet: m.missSheet.length };
 };
 
 /* the preview is the file itself: every page of the produced bytes, drawn by
@@ -2330,6 +2335,7 @@ HWP.doPreviewWrite = async function () {
     if (r.missSheet) bits.push(r.missSheet + ' كود في الشيت مش موجود في الكشف');
     if (r.blanks) bits.push(r.blanks + ' خانة فيها قيمة من غير حرف في مجموعة خطك');
     if (r.typedCells) bits.push(r.typedCells + ' خانة فيها حرف مش في مجموعة خطك اتكتب بالخط العادي: ' + r.typedSeen);
+    if (r.plain) bits.push('مفيش خط يد مختار، فالدرجات اتكتبت بخط عادي — اقرأ خطك من قسم 4 لو عايزها بخطك.');
     if (miss) { miss.innerHTML = bits.join(' · '); miss.hidden = !bits.length; }
   } catch (err) {
     /* the failure belongs where he is looking, in the preview area */
