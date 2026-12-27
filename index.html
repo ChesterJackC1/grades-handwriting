@@ -47,7 +47,7 @@
   .stat { margin-top:10px; font-size:13px; color:#0b6b3a; background:#eafaf0; border:1px solid #b7e6c9; padding:8px 10px; border-radius:9px; }
   .warn { margin-top:10px; font-size:13px; color:#8a5a00; background:#fff8e6; border:1px solid #f0dca6; padding:8px 10px; border-radius:9px; }
   .note { font-size:12px; color:var(--mut); margin-top:8px; }
-  .crops { display:grid; grid-template-columns:repeat(auto-fill,minmax(108px,1fr)); gap:8px; margin-top:10px; }
+  .crops { display:block; margin-top:10px; }
   .crop { border:1px solid var(--line); border-radius:9px; padding:5px; background:#fbfcff; text-align:center; }
   .crop img { display:block; max-width:100%; height:52px; object-fit:contain; margin:0 auto 4px; }
   .crop select { min-width:0; width:100%; font-size:12px; padding:3px 4px; }
@@ -60,6 +60,17 @@
   .crop .off { direction:ltr; }
   .crop:focus { outline:2px solid var(--acc); outline-offset:1px; }
   .crop .prev { display:block; width:100%; height:auto; margin-top:4px; border:1px dashed var(--line); border-radius:6px; background:#fff; }
+  .crow + .crow { margin-top:12px; }
+  .crowhead { display:flex; align-items:center; gap:8px; font-size:12px; color:var(--mut); margin:0 0 6px; }
+  .crowhead .line { flex:1 1 auto; height:1px; background:var(--line); }
+  .crowhead .rowfix { padding:3px 8px; border-radius:7px; background:#eef1f8; color:#1b3aa0; border:1px solid #cfd8ee; font-size:12px; cursor:pointer; }
+  .crows { display:flex; gap:5px; overflow-x:auto; padding-bottom:2px; align-items:flex-start; }
+  .crows.flat { flex-wrap:wrap; overflow-x:visible; }
+  .crows .crop { flex:1 1 60px; min-width:60px; max-width:118px; }
+  #tplBar[hidden], #tplRows[hidden] { display:none; }
+  .crop.bad { border-color:#e0a800; background:#fffdf3; box-shadow:inset 0 0 0 1px #f0c65a; }
+  .crop .why { font-size:11px; color:#8a5a00; margin-top:3px; }
+  .crop .prop { font-size:11px; color:#1b3aa0; background:#eef1f8; border:1px solid #cfd8ee; border-radius:6px; padding:1px 5px; margin-top:3px; }
   .spin { display:inline-block; width:14px; height:14px; border:2px solid #c3cbe0; border-top-color:var(--acc); border-radius:50%; animation:sp .8s linear infinite; vertical-align:-2px; }
   @keyframes sp { to { transform:rotate(360deg); } }
 </style>
@@ -190,8 +201,11 @@
         </select>
       </div>
       <button id="getTemplate" class="ghost small">حمّل نموذج الكتابة (PDF)</button>
+      <button id="tplRows" class="ghost small" hidden>رتّب الصفوف بالترتيب المختار</button>
       <span id="sampleStatus" class="muted"></span>
     </div>
+    <div class="warn" id="cropWarn" hidden><span id="cropWarnTxt"></span> <button id="onlyBad" class="ghost small" style="margin-inline-start:8px">ورّيني هم بس</button></div>
+    <div class="row" id="tplBar" hidden style="margin-top:8px"><span class="muted" id="tplTxt"></span> <button id="tplApply" class="small">طبّق</button> <button id="tplCancel" class="ghost small">إلغاء</button></div>
     <div class="crops" id="crops"></div>
     <div class="muted" id="cropHint" style="margin-top:8px">كيبورد: علّم على أي حرف واضغط ٠-٩ (أو 0-9) — يسمّيه وينتقل للي بعده · S أو ص = صفر · G أو غ = غ · Backspace أو ← يرجع للي قبله ويمسحه · والقوايم تحت كل حرف شغالة للتعديل</div>
     <div class="row" style="margin-top:10px">
@@ -1660,6 +1674,145 @@ HWG.sortBoxes = function (boxes) {
   return out;
 };
 
+/* ---- rows (#10.2): the crops grouped the way they sit on the paper.
+   sortBoxes returns one flat list in reading order and no row boundaries, and
+   it groups by the ink's centre - so a tall ١ in one row and a low ٠ in the row
+   above can land in the same group. The baseline is what marks a row: a row's
+   crops share the bottom of their ink, and the gap to the next row is the row
+   pitch. Rows come back top to bottom, each one right to left. */
+HWG.rows = function (items) {
+  if (!items || !items.length) return [];
+  /* a crop carries its box, a raw box is its own box */
+  function bx(c) { return c.box || c; }
+  function base(c) { return bx(c).y1; }
+  var medH = HWG.median(items.map(function (c) { var b = bx(c); return b.y1 - b.y0 + 1; })) || 20;
+  var tol = Math.max(5, medH * 0.6);
+  var list = items.slice().sort(function (a, b) { return base(a) - base(b); });
+  var rows = [], cur = [], line = null;
+  list.forEach(function (c) {
+    var y = base(c);
+    if (line === null || Math.abs(y - line) <= tol) {
+      cur.push(c);
+      line = HWG.median(cur.map(base));
+    } else { rows.push(cur); cur = [c]; line = y; }
+  });
+  if (cur.length) rows.push(cur);
+  /* a row of one mark is not a row of handwriting: it is a mark that sits a
+     little lower (or higher) than the rest of its row, so it joins the nearest
+     row instead of becoming a row of its own and shifting the ones after it */
+  /* only fold singletons when the set really has rows: a sheet written as one
+     mark per line is a column, and merging it would invent a row that is not
+     there */
+  var merged = !rows.every(function (r) { return r.length === 1; });
+  while (merged && rows.length > 1) {
+    merged = false;
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i].length !== 1) continue;
+      var y0 = base(rows[i][0]), best = -1, bestD = Infinity;
+      [i - 1, i + 1].forEach(function (k) {
+        if (k < 0 || k >= rows.length) return;
+        var d = Math.abs(y0 - HWG.median(rows[k].map(base)));
+        if (d < bestD) { bestD = d; best = k; }
+      });
+      if (best < 0 || bestD > tol * 2.5) continue;
+      rows[best] = rows[best].concat(rows[i]);
+      rows.splice(i, 1);
+      merged = true;
+      break;
+    }
+  }
+  rows.forEach(function (r) { r.sort(function (a, b) { return bx(b).x0 - bx(a).x0; }); });
+  return rows;
+};
+
+/* ---- #10.1: a crop that does not match its own character.
+   normalise already measures each character's median crop height; a crop more
+   than a third off that median is a bad cut or a wrong label, and the renderer
+   would print it silently. This is the measurement, the grid is what shows it. */
+HWG.OUTLIER = 0.35;
+HWG.outliers = function (crops) {
+  var by = {}, out = [], list = crops || [];
+  list.forEach(function (c) {
+    c.outlier = null;
+    if (c.label) (by[c.label] || (by[c.label] = [])).push(c);
+  });
+  Object.keys(by).forEach(function (L) {
+    var grp = by[L];
+    if (grp.length < 2) return;            /* one crop is its own median */
+    var med = HWG.median(grp.map(function (c) { return c.h; }));
+    if (!med) return;
+    grp.forEach(function (c) {
+      var d = (c.h - med) / med;
+      if (Math.abs(d) > HWG.OUTLIER) { c.outlier = { med: med, dev: d }; out.push(c); }
+    });
+  });
+  return out;
+};
+
+/* ---- #10.2/#10.3: the order, when the operator declares one.
+   Reading the marks is the primary job and the shape matcher does it on its own;
+   an order is optional assistance, chosen in «ترتيب الحروف»:
+     نموذج مطبوع - one row per character, the character three times;
+     بالترتيب    - ٠…٩ then غ, on every row;
+     تخمين الشكل - no order at all, only the shapes.
+   A set that does not sit in rows (one mark per line) takes the same order in
+   reading order instead of row by row. */
+HWG.hasOrder = function (mode) { return mode === 'template' || mode === 'seq'; };
+
+/* the labels an order gives one group of marks: a row of the paper, or the whole
+   set when the marks do not sit in rows */
+HWG.groupLabels = function (len, mode, ri, flat) {
+  var out = [], j, ch;
+  if (mode === 'template') {
+    if (flat) {
+      for (j = 0; j < len; j++) out.push(HWG.SEQ[Math.min(HWG.SEQ.length - 1, Math.floor(j / 3))]);
+    } else {
+      ch = HWG.SEQ[ri];
+      if (!ch) return null;
+      for (j = 0; j < len; j++) out.push(ch);
+    }
+  } else if (mode === 'seq') {
+    for (j = 0; j < len; j++) out.push(HWG.SEQ[j % HWG.SEQ.length]);
+  } else return null;
+  return out;
+};
+
+/* the sequence a repaired row follows, or null when there is none to follow.
+   A row that is one character repeated follows that character - or the one the
+   operator has just corrected it to. */
+HWG.repairSeq = function (ri, mode, want) {
+  if (mode === 'seq') return HWG.SEQ;
+  if (mode === 'template') return want ? [want] : null;
+  return null;
+};
+
+/* one correction repairs the rest of its row: the corrected mark is anchored on
+   its character in the row's sequence, and every mark after it follows from
+   there. Marks before the correction are left exactly as the operator had them.
+   The sequence repeats, the way the chosen order does, so a row longer than the
+   sequence keeps going instead of running out. The occurrence nearest the
+   mark's own position wins, so a row that drifted by one does not jump to the
+   far end of the sequence. */
+HWG.rowFromCorrection = function (row, idx, seq) {
+  if (!seq || !seq.length) return null;
+  var c = row[idx];
+  var want = c && c.label;
+  if (!want) return null;
+  var best = -1, bestD = Infinity, p, d;
+  for (p = 0; p < seq.length; p++) {
+    if (seq[p] !== want) continue;
+    d = Math.abs(p - idx);
+    if (d < bestD) { bestD = d; best = p; }
+  }
+  if (best < 0) return null;
+  var out = [];
+  for (p = 0; p < row.length; p++) {
+    if (p <= idx) { out.push(null); continue; }
+    out.push(seq[(best + (p - idx)) % seq.length]);
+  }
+  return out;
+};
+
 /* cut one glyph out of the photo, keeping the pen colour */
 HWG.crop = function (A, box, pad) {
   pad = pad === undefined ? 2 : pad;
@@ -2039,7 +2192,7 @@ HW.download = function (blob, filename) {
 </script>
 <script>(function () {
   var $ = function (id) { return document.getElementById(id); };
-  var state = { buf: null, name: 'grades', book: null, model: null, canvases: [], paper: null, opts: null, customFont: false, seed: 12345, sampleCrops: null, glyphSet: null };
+  var state = { buf: null, name: 'grades', book: null, model: null, canvases: [], paper: null, opts: null, customFont: false, seed: 12345, sampleCrops: null, glyphSet: null, rowEls: null, lastFix: null, tplPending: false, onlyBad: false };
   var ALL_FONTS = ['HW Caveat', 'HW Kalam', 'HW Patrick', 'HW Shadows'];
 
   function status(html) { $('status').innerHTML = html || ''; }
@@ -2579,6 +2732,7 @@ HW.download = function (blob, filename) {
     var named = (state.sampleCrops || []).filter(function (x) { return x.label; }).length;
     $('useGlyphs').disabled = !named;
     $('sampleStatus').textContent = named + ' من ' + (state.sampleCrops || []).length + ' متسمّى — كمل بالكيبورد أو صحّح من القايمة';
+    if (c.__ri !== undefined) cropCorrected(c.__ri, c.__j);
   }
   function onCropKey(ev, i) {
     var crops = state.sampleCrops || [];
@@ -2601,96 +2755,288 @@ HW.download = function (blob, filename) {
     if (n !== i && tiles[n]) tiles[n].focus();
   }
 
+  /* ---- the grid: one block per row, laid out the way the crops sit on the
+     paper, so the break between rows is drawn instead of implied (#10.2) ---- */
   function cropGrid(crops) {
     var box = $('crops');
     box.innerHTML = '';
-    if (!crops.length) { box.innerHTML = '<div class="muted">مفيش حروف اتقطعت — صوّر تاني في نور أحسن وقرّب الورقة.</div>'; return; }
+    state.rowEls = [];
+    state.lastFix = null;
+    state.tplPending = false;
+    showTplBar(false);
+    if (!crops.length) { box.innerHTML = '<div class="muted">مفيش حروف اتقطعت — صوّر تاني في نور أحسن وقرّب الورقة.</div>'; refreshOutliers(); return; }
+    /* the grid draws the paper's rows, so the crops are kept in that order:
+       tile i, crop i and the keyboard's "next" all mean the same mark */
+    var rows = HWG.rows(crops);
+    crops = [].concat.apply([], rows);
+    state.sampleCrops = crops;
+    /* one mark per line: there are no rows to draw, so one block in reading order */
+    var flat = rows.length > 2 && rows.every(function (r) { return r.length === 1; });
+    if (flat) rows = [crops];
     previewCell = null;
     var previews = [];
     var gridSet = setFromCrops(false);   /* one set for every tile in this grid */
-    crops.forEach(function (c, i) {
-      c.__i = i;
-      if (!imgCache[c.dataURL]) {
-        var pre = new Image();
-        pre.onload = function () { imgCache[c.dataURL] = pre; refreshPreviews(); };
-        pre.src = c.dataURL;
+    rows.forEach(function (row, ri) {
+      var wrap = document.createElement('div');
+      wrap.className = 'crow';
+      var head = null;
+      if (!flat) {
+        head = document.createElement('div');
+        head.className = 'crowhead';
+        var lab = document.createElement('span');
+        lab.textContent = 'صف ' + (ri + 1) + ' — ' + row.length + ' حرف';
+        var line = document.createElement('span');
+        line.className = 'line';
+        head.appendChild(lab);
+        head.appendChild(line);
+        wrap.appendChild(head);
       }
-      var d = document.createElement('div');
-      d.className = 'crop';
-      var top = document.createElement('div');
-      top.className = 'top';
-      var im = document.createElement('img');
-      im.src = c.dataURL;
-      top.appendChild(im);
-      var vwrap = document.createElement('div');
-      vwrap.className = 'vwrap';
-      var vsl = document.createElement('input');
-      vsl.type = 'range'; vsl.className = 'vsl';
-      vsl.min = '-0.6'; vsl.max = '0.4'; vsl.step = '0.05';
-      vsl.value = String(HWG.offOf(c));
-      vsl.title = 'اسحب فوق وتحت: الحرف يطلع وينزل على خط الكتابة (نفس رقم «نزول»)';
-      vwrap.appendChild(vsl);
-      top.appendChild(vwrap);
-      d.appendChild(top);
+      var strip = document.createElement('div');
+      strip.className = 'crows' + (flat ? ' flat' : '');
+      wrap.appendChild(strip);
+      box.appendChild(wrap);
+      row.forEach(function (c, j) {
+        var i = crops.indexOf(c);
+        c.__i = i;
+        c.__ri = ri;
+        c.__j = j;
+        if (!imgCache[c.dataURL]) {
+          var pre = new Image();
+          pre.onload = function () { imgCache[c.dataURL] = pre; refreshPreviews(); };
+          pre.src = c.dataURL;
+        }
+        var d = document.createElement('div');
+        d.className = 'crop';
+        var top = document.createElement('div');
+        top.className = 'top';
+        var im = document.createElement('img');
+        im.src = c.dataURL;
+        top.appendChild(im);
+        var vwrap = document.createElement('div');
+        vwrap.className = 'vwrap';
+        var vsl = document.createElement('input');
+        vsl.type = 'range'; vsl.className = 'vsl';
+        vsl.min = '-0.6'; vsl.max = '0.4'; vsl.step = '0.05';
+        vsl.value = String(HWG.offOf(c));
+        vsl.title = 'اسحب فوق وتحت: الحرف يطلع وينزل على خط الكتابة (نفس رقم «نزول»)';
+        vwrap.appendChild(vsl);
+        top.appendChild(vwrap);
+        d.appendChild(top);
 
-      var sel = document.createElement('select');
-      HWG.LABELS.forEach(function (v) {
-        var o = document.createElement('option');
-        o.value = v;
-        o.textContent = v === '' ? 'تجاهل' : v;
-        if (v === (c.label || '')) o.selected = true;
-        sel.appendChild(o);
+        var sel = document.createElement('select');
+        HWG.LABELS.forEach(function (v) {
+          var o = document.createElement('option');
+          o.value = v;
+          o.textContent = v === '' ? 'تجاهل' : v;
+          if (v === (c.label || '')) o.selected = true;
+          sel.appendChild(o);
+        });
+        var off = document.createElement('input');
+        off.type = 'number'; off.className = 'off'; off.step = '0.05'; off.min = '-0.6'; off.max = '0.4';
+        off.value = HWG.offOf(c);
+        off.title = 'نزول الحرف عن خط الكتابة';
+        var cv = document.createElement('canvas');
+        cv.className = 'prev';
+        cv.title = 'معاينة: حرفك بين رقمين على نفس خط الكتابة';
+        d.appendChild(sel);
+        d.appendChild(off);
+        d.appendChild(cv);
+
+        function sync(from) {
+          if (from === 'slider') { c.yOff = +vsl.value || 0; off.value = c.yOff; }
+          else { c.yOff = +off.value || 0; vsl.value = c.yOff; }
+          var set = null;
+          if (state.glyphSet) { state.glyphSet = setFromCrops(true); set = state.glyphSet; setStat(set); }
+          drawPreview(cv, c, set);
+        }
+        vsl.oninput = function () { sync('slider'); };
+        off.oninput = function () { if (off.value === '' || off.value === '-') return; sync('field'); };
+        off.onchange = function () { sync('field'); };
+        d.tabIndex = 0;
+        d.title = 'اكتب الرقم على الكيبورد لتسمية الحرف والانتقال للي بعده';
+        d.addEventListener('keydown', function (ev) { onCropKey(ev, i); });
+        /* a relabel keeps the offset this crop already carries; the character's
+           default only fills a crop that has none of its own */
+        sel.onchange = function () {
+          c.label = sel.value;
+          var v = HWG.offOf(c);
+          off.value = v;
+          vsl.value = String(v);
+          var set = null;
+          if (state.glyphSet) { state.glyphSet = setFromCrops(true); set = state.glyphSet; setStat(set); }
+          drawPreview(cv, c, set);
+          var named = (state.sampleCrops || []).filter(function (x) { return x.label; }).length;
+          $('useGlyphs').disabled = !named;
+          cropCorrected(c.__ri, c.__j);
+        };
+        if (c.score !== undefined) {
+          var sc = document.createElement('div');
+          sc.className = 'sc';
+          sc.textContent = Math.round(c.score * 100) + '%';
+          d.appendChild(sc);
+        }
+        strip.appendChild(d);
+        previews.push({ cv: cv, c: c });
+        drawPreview(cv, c, gridSet);
       });
-      var off = document.createElement('input');
-      off.type = 'number'; off.className = 'off'; off.step = '0.05'; off.min = '-0.6'; off.max = '0.4';
-      off.value = HWG.offOf(c);
-      off.title = 'نزول الحرف عن خط الكتابة';
-      var cv = document.createElement('canvas');
-      cv.className = 'prev';
-      cv.title = 'معاينة: حرفك بين رقمين على نفس خط الكتابة';
-      d.appendChild(sel);
-      d.appendChild(off);
-      d.appendChild(cv);
-
-      function sync(from) {
-        if (from === 'slider') { c.yOff = +vsl.value || 0; off.value = c.yOff; }
-        else { c.yOff = +off.value || 0; vsl.value = c.yOff; }
-        var set = null;
-        if (state.glyphSet) { state.glyphSet = setFromCrops(true); set = state.glyphSet; setStat(set); }
-        drawPreview(cv, c, set);
-      }
-      vsl.oninput = function () { sync('slider'); };
-      off.oninput = function () { if (off.value === '' || off.value === '-') return; sync('field'); };
-      off.onchange = function () { sync('field'); };
-      d.tabIndex = 0;
-      d.title = 'اكتب الرقم على الكيبورد لتسمية الحرف والانتقال للي بعده';
-      d.addEventListener('keydown', function (ev) { onCropKey(ev, i); });
-      /* a relabel keeps the offset this crop already carries; the character's
-         default only fills a crop that has none of its own */
-      sel.onchange = function () {
-        c.label = sel.value;
-        /* the crop's own offset (slider or number field) survives a relabel; a
-           character's default only shows where the crop has none of its own */
-        var v = HWG.offOf(c);
-        off.value = v;
-        vsl.value = String(v);
-        var set = null;
-        if (state.glyphSet) { state.glyphSet = setFromCrops(true); set = state.glyphSet; setStat(set); }
-        drawPreview(cv, c, set);
-        var named = (state.sampleCrops || []).filter(function (x) { return x.label; }).length;
-        $('useGlyphs').disabled = !named;
-      };
-      if (c.score !== undefined) {
-        var sc = document.createElement('div');
-        sc.className = 'sc';
-        sc.textContent = Math.round(c.score * 100) + '%';
-        d.appendChild(sc);
-      }
-      box.appendChild(d);
-      previews.push({ cv: cv, c: c });
-      drawPreview(cv, c, gridSet);
+      state.rowEls.push({ wrap: wrap, head: head, strip: strip, row: row, ri: ri, flat: flat });
     });
     state.previews = previews;
+    refreshOutliers();
+    refreshRowOffers();
+  }
+
+  /* ---- #10.1: show the crops that do not match their character ---- */
+  function refreshOutliers() {
+    var crops = state.sampleCrops || [];
+    var bad = HWG.outliers(crops);
+    var tiles = document.querySelectorAll('#crops .crop');
+    crops.forEach(function (c, i) {
+      var t = tiles[i];
+      if (!t) return;
+      t.classList.toggle('bad', !!c.outlier);
+      var why = t.querySelector('.why');
+      if (c.outlier) {
+        if (!why) { why = document.createElement('div'); why.className = 'why'; t.appendChild(why); }
+        why.textContent = Math.round(c.h) + 'px من ' + Math.round(c.outlier.med) + 'px';
+        why.title = 'مقاس القصّة ' + Math.round(c.h) + 'px مش زي مقاس حرفه ' + Math.round(c.outlier.med) + 'px — قصّة غلط أو تسمية غلط';
+      } else if (why) why.parentNode.removeChild(why);
+    });
+    var line = $('cropWarn');
+    if (!line) return;
+    if (!bad.length) {
+      /* nothing flagged any more: the filter has nothing left to show, so it
+         must not keep tiles hidden behind a button that is no longer there */
+      line.hidden = true;
+      state.onlyBad = false;
+      crops.forEach(function (c, i) { if (tiles[i]) tiles[i].hidden = false; });
+      (state.rowEls || []).forEach(function (r) { r.wrap.hidden = false; });
+      return;
+    }
+    line.hidden = false;
+    $('cropWarnTxt').textContent = outlierLine(bad.length);
+    $('onlyBad').textContent = state.onlyBad ? 'ورّيني الكل' : 'ورّيني هم بس';
+    /* the filter only ever hides tiles; nothing about the set changes */
+    var shown = 0;
+    crops.forEach(function (c, i) {
+      var t = tiles[i];
+      if (!t) return;
+      t.hidden = !!(state.onlyBad && !c.outlier);
+      if (!t.hidden) shown++;
+    });
+    (state.rowEls || []).forEach(function (r) {
+      var any = Array.prototype.some.call(r.strip.children, function (t) { return !t.hidden; });
+      r.wrap.hidden = !any;
+    });
+    if (!shown) { state.onlyBad = false; refreshOutliers(); }
+  }
+
+  /* Arabic counts: one mark, two marks, then the plural */
+  function outlierLine(n) {
+    if (n === 1) return 'حرف واحد مش مظبوط — راجعه';
+    if (n === 2) return 'حرفين مش مظبوطين — راجعهم';
+    if (n <= 10) return n + ' حروف مش مظبوطة — راجعهم';
+    return n + ' حرف مش مظبوط — راجعهم';
+  }
+
+  function toggleOnlyBad() {
+    state.onlyBad = !state.onlyBad;
+    refreshOutliers();
+  }
+
+  /* ---- #10.3: after a correction, offer to finish its row from the template.
+     Nothing is applied here; the offer is a button on that row's own line. ---- */
+  function cropCorrected(ri, idx) {
+    state.lastFix = { ri: ri, idx: idx };
+    refreshOutliers();
+    refreshRowOffers();
+  }
+
+  function refreshRowOffers() {
+    (state.rowEls || []).forEach(function (r) {
+      if (!r.head) return;                 /* a set with no rows has no row to fix */
+      var old = r.head.querySelector('.rowfix');
+      if (old) old.parentNode.removeChild(old);
+      var lf = state.lastFix;
+      if (!lf || lf.ri !== r.ri || state.tplPending || r.flat) return;
+      var want = r.row[lf.idx] && r.row[lf.idx].label;
+      var seq = HWG.repairSeq(r.ri, state.orderMode, want);
+      if (!seq) return;
+      var prop = HWG.rowFromCorrection(r.row, lf.idx, seq);
+      if (!prop) return;
+      var diff = false;
+      r.row.forEach(function (c, j) { if (prop[j] !== null && prop[j] !== c.label) diff = true; });
+      if (!diff) return;
+      var b = document.createElement('button');
+      b.className = 'rowfix';
+      b.textContent = 'كمّل الصف بالترتيب المختار';
+      b.title = 'يسمّي باقي الصف بالترتيب المختار في «ترتيب الحروف»، بداية من الحرف اللي صحّحته';
+      b.onclick = function () {
+        r.row.forEach(function (c, j) { if (prop[j] !== null) c.label = prop[j]; });
+        state.lastFix = null;
+        cropGrid(state.sampleCrops);
+        var named = state.sampleCrops.filter(function (x) { return x.label; }).length;
+        $('useGlyphs').disabled = !named;
+        $('sampleStatus').textContent = named + ' من ' + state.sampleCrops.length + ' متسمّى — الصف اتكمّل من التصحيح';
+      };
+      r.head.appendChild(b);
+    });
+  }
+
+  /* ---- #10.2: the template applied row by row, shown before it is accepted ---- */
+  function showTplBar(on) {
+    var bar = $('tplBar');
+    if (bar) bar.hidden = !on;
+  }
+
+  function previewTemplate() {
+    var rows = state.rowEls || [];
+    if (!rows.length) { status('اقرأ صورة الحروف الأول.'); return; }
+    if (!HWG.hasOrder(state.orderMode)) { status('اختار ترتيب حروف الأول (مش «تخمين الشكل»).'); return; }
+    var count = 0;
+    rows.forEach(function (r) {
+      var prop = HWG.groupLabels(r.row.length, state.orderMode, r.ri, r.flat);
+      Array.prototype.forEach.call(r.strip.children, function (tile, j) {
+        var old = tile.querySelector('.prop');
+        if (old) old.parentNode.removeChild(old);
+        var want = prop && prop[j];
+        if (!want) return;
+        count++;
+        var s = document.createElement('div');
+        s.className = 'prop';
+        s.textContent = '→ ' + want;
+        tile.appendChild(s);
+      });
+    });
+    if (!count) { status('مفيش صفوف تطابق النموذج.'); return; }
+    state.tplPending = true;
+    $('tplTxt').textContent = 'الترتيب المختار هيسمّي ' + count + ' حرف من ' + (state.sampleCrops || []).length + ' — يتطبّق؟';
+    showTplBar(true);
+    refreshRowOffers();
+  }
+
+  function applyTemplate() {
+    var rows = state.rowEls || [];
+    rows.forEach(function (r) {
+      var prop = HWG.groupLabels(r.row.length, state.orderMode, r.ri, r.flat);
+      if (!prop) return;
+      r.row.forEach(function (c, j) { if (prop[j]) c.label = prop[j]; });
+    });
+    state.tplPending = false;
+    state.lastFix = null;
+    showTplBar(false);
+    cropGrid(state.sampleCrops);
+    var named = (state.sampleCrops || []).filter(function (x) { return x.label; }).length;
+    $('useGlyphs').disabled = !named;
+    $('sampleStatus').textContent = state.sampleCrops.length + ' حرف اتقطّع، ' + named + ' متسمّى (بالترتيب المختار، صف صف) — راجعهم وصحّح أي حرف غلط';
+  }
+
+  function cancelTemplate() {
+    state.tplPending = false;
+    showTplBar(false);
+    var props = document.querySelectorAll('#crops .prop');
+    Array.prototype.forEach.call(props, function (p) { p.parentNode.removeChild(p); });
+    refreshRowOffers();
   }
 
   async function readSample() {
@@ -2713,15 +3059,30 @@ HW.download = function (blob, filename) {
   function applyOrder(mode) {
     var crops = state.sampleCrops || [];
     if (!crops.length) return;
+    /* reading order is the order the marks sit on the paper: the same rows the
+       grid draws, so a row's labels and its tiles never disagree */
+    var rows = HWG.rows(crops);
+    crops = [].concat.apply([], rows);
+    state.sampleCrops = crops;
     var n = crops.length;
     if (mode === 'auto') {
       if (n >= 33 && n <= 41) mode = 'template';
       else if (n % HWG.SEQ.length === 0) mode = 'seq';
       else mode = 'guess';
     }
-    if (mode === 'template') crops.forEach(function (c, i) { c.label = HWG.SEQ[Math.min(HWG.SEQ.length - 1, Math.floor(i / 3))]; });
-    else if (mode === 'seq') crops.forEach(function (c, i) { c.label = HWG.SEQ[i % HWG.SEQ.length]; });
-    else crops.forEach(function (c) { c.label = c.guess || ''; });
+    /* the chosen order is the one the grid, the bulk apply and the one-correction
+       repair all follow, so it is resolved once and kept */
+    state.orderMode = mode;
+    if (mode === 'guess') crops.forEach(function (c) { c.label = c.guess || ''; });
+    else {
+      var flatSet = rows.length > 2 && rows.every(function (r) { return r.length === 1; });
+      var groups = flatSet ? [crops] : rows;
+      groups.forEach(function (grp, gi) {
+        var lab = HWG.groupLabels(grp.length, mode, gi, flatSet);
+        if (!lab) return;
+        grp.forEach(function (c, j) { if (lab[j]) c.label = lab[j]; });
+      });
+    }
     /* offsets are left as they are: a relabel or a new order must not wipe an
        offset the operator set, and a character's default fills only the crops
        that carry none of their own (HWG.offOf) */
@@ -2730,6 +3091,13 @@ HW.download = function (blob, filename) {
     var how = mode === 'template' ? 'نموذج مطبوع' : mode === 'seq' ? 'بالترتيب' : 'تخمين الشكل';
     $('sampleStatus').textContent = crops.length + ' حرف اتقطّع، ' + named + ' متسمّى (' + how + ') — راجعهم وصحّح أي حرف غلط';
     $('useGlyphs').disabled = !named;
+    syncTplButton();
+  }
+
+  /* the bulk apply only exists when the chosen order carries a sequence */
+  function syncTplButton() {
+    var b = $('tplRows');
+    if (b) b.hidden = !HWG.hasOrder(state.orderMode);
   }
 
   function enableGlyphSel() {
@@ -2789,6 +3157,10 @@ HW.download = function (blob, filename) {
       el.addEventListener('change', refreshPreviews);
     });
     $('readSample').onclick = readSample;
+    $('tplRows').onclick = previewTemplate;
+    $('tplApply').onclick = applyTemplate;
+    $('tplCancel').onclick = cancelTemplate;
+    $('onlyBad').onclick = toggleOnlyBad;
     $('orderSel').onchange = function () { applyOrder(this.value); };
     $('getTemplate').onclick = function () {
       var b = window.HW_TEMPLATE;
