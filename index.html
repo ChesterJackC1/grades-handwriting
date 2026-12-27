@@ -2770,24 +2770,46 @@ HW.download = function (blob, filename) {
     refreshOutliers();
   }
   function onCropKey(ev, i) {
-    var crops = state.sampleCrops || [];
+    /* i is the position in the order the tiles are shown, so the keyboard moves
+       the way the grid reads on screen */
+    var crops = state.view || state.sampleCrops || [];
     if (!crops.length) return;
     var t = ev.target;
     if (t && (t.tagName === 'SELECT' || t.tagName === 'INPUT')) return;  /* the control keeps its own keys */
-    var tiles = document.querySelectorAll('#crops .crop');
     if (ev.key === 'Backspace' || ev.key === 'ArrowLeft' || ev.key === 'ArrowUp' || ev.key === 'Delete') {
       ev.preventDefault();
       var j = (ev.key === 'Delete') ? i : Math.max(0, i - 1);
-      setCropLabel(crops[j], tiles[j], '');
-      if (tiles[j]) tiles[j].focus();
+      var cj = crops[j];
+      if (!cj) return;
+      setCropLabel(cj, cj.__tile, '');
+      if (cj.__tile) cj.__tile.focus();
       return;
     }
     var lab = keyToLabel(ev);
     if (lab === null) return;
     ev.preventDefault();
-    setCropLabel(crops[i], tiles[i], lab);
-    var n = Math.min(tiles.length - 1, i + 1);
-    if (n !== i && tiles[n]) tiles[n].focus();
+    var c = crops[i];
+    if (!c) return;
+    setCropLabel(c, c.__tile, lab);
+    var n = Math.min(crops.length - 1, i + 1);
+    if (n !== i && crops[n].__tile) crops[n].__tile.focus();
+  }
+
+  /* ---- the order the tiles are shown in.
+     The crops that need his eye come first: the ignored ones, then the ones the
+     page is not sure of, then the rest. Inside each group the paper's own order
+     is kept, so the grid still reads like his sheet. This is a sort and not a
+     filter: every crop keeps its tile and the counts stay what they were. */
+  var LOW_CONF = 0.9;            /* the same cutoff the reading uses */
+  function attentionGroup(c) {
+    if (!c.label) return 0;
+    var conf = (c.ocr && c.ocr.text) ? c.ocr.conf : (c.score === undefined ? 1 : c.score);
+    return conf < LOW_CONF ? 1 : 2;
+  }
+  function sortedCrops(crops) {
+    var out = crops.map(function (c, i) { return { c: c, i: i, g: attentionGroup(c) }; });
+    out.sort(function (a, b) { return (a.g - b.g) || (a.i - b.i); });
+    return out.map(function (x) { return x.c; });
   }
 
   function cropGrid(crops) {
@@ -2797,7 +2819,11 @@ HW.download = function (blob, filename) {
     previewCell = null;
     var previews = [];
     var gridSet = setFromCrops(false);   /* one set for every tile in this grid */
-    crops.forEach(function (c, i) {
+    /* the tiles are built in the attention order, so the DOM order, the visual
+       order and the tab order are the same thing */
+    var view = sortedCrops(crops);
+    state.view = view;
+    view.forEach(function (c, i) {
       c.__i = i;
       if (!imgCache[c.dataURL]) {
         var pre = new Image();
@@ -2877,6 +2903,7 @@ HW.download = function (blob, filename) {
         sc.textContent = Math.round(conf * 100) + '%';
         d.appendChild(sc);
       }
+      c.__tile = d;
       box.appendChild(d);
       previews.push({ cv: cv, c: c });
       drawPreview(cv, c, gridSet);
@@ -2897,9 +2924,8 @@ HW.download = function (blob, filename) {
   function refreshOutliers() {
     var crops = state.sampleCrops || [];
     var bad = HWG.outliers(crops);
-    var tiles = document.querySelectorAll('#crops .crop');
-    crops.forEach(function (c, i) {
-      var t = tiles[i];
+    crops.forEach(function (c) {
+      var t = c.__tile;
       if (!t) return;
       t.classList.toggle('bad', !!c.outlier);
       var why = t.querySelector('.why');
@@ -2916,15 +2942,15 @@ HW.download = function (blob, filename) {
          a button that is no longer there */
       line.hidden = true;
       state.onlyBad = false;
-      crops.forEach(function (c, i) { if (tiles[i]) tiles[i].hidden = false; });
+      crops.forEach(function (c) { if (c.__tile) c.__tile.hidden = false; });
       return;
     }
     line.hidden = false;
     $('cropWarnTxt').textContent = outlierLine(bad.length);
     $('onlyBad').textContent = state.onlyBad ? 'ورّيني الكل' : 'ورّيني هم بس';
     var shown = 0;
-    crops.forEach(function (c, i) {
-      var t = tiles[i];
+    crops.forEach(function (c) {
+      var t = c.__tile;
       if (!t) return;
       t.hidden = !!(state.onlyBad && !c.outlier);
       if (!t.hidden) shown++;
