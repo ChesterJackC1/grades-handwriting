@@ -70,7 +70,7 @@
 <body>
 <header>
   <h1>كشف درجات بخط اليد</h1>
-  <p>ارفع شيت الإكسل، اختار أعمدة الدرجات، ونزّل كشف PDF مطابق للشيت لكن الدرجات مكتوبة بخط اليد بقلم أزرق. <span style="color:#8d9ab8">v2.0.2</span></p>
+  <p>ارفع شيت الإكسل، اختار أعمدة الدرجات، ونزّل كشف PDF مطابق للشيت لكن الدرجات مكتوبة بخط اليد بقلم أزرق. <span style="color:#8d9ab8">v2.0.3</span></p>
 </header>
 <main>
   <section class="card" id="s1">
@@ -2021,28 +2021,57 @@ HWP.renderMap = function () {
 HWP.doPreview = async function () {
   var cv = document.getElementById('pdfCanvas');
   var st = document.getElementById('pdfStatus');
-  if (!cv || !HWP.state.pageCanvas) return;
-  var src = HWP.state.pageCanvas, sc = HWP.state.scale;
+  var S = HWP.state;
+  if (!cv || !S.pageCanvas) return false;
+  var src = S.pageCanvas;
   cv.width = src.width; cv.height = src.height;
   cv.classList.remove('hidden');
   var cx = cv.getContext('2d');
   cx.drawImage(src, 0, 0);
-  var n = 0;
-  HWP.state.map.forEach(function (m) {
-    if (m.sheet === null) return;
-    HWP.state.rows.forEach(function (row) {
-      n++;
-      cx.fillStyle = 'rgba(27,58,160,0.10)';
-      cx.fillRect(m.col.x0 * sc, row.y0 * sc, (m.col.x1 - m.col.x0) * sc, (row.y1 - row.y0) * sc);
-      cx.strokeStyle = 'rgba(27,58,160,0.55)';
+  /* the page is measured in points from its own top left corner and the canvas
+     is the same page at its own pixel size, so one factor per axis, no offset.
+     Only this page's rows are marked: the other pages carry their own grid. */
+  var sx = cv.width / S.pageW, sy = cv.height / S.pageH;
+  var rows = (S.pages[0] && S.pages[0].rows) || [];
+  var cols = S.map.filter(function (m) { return m.sheet !== null; });
+  var first = null, n = 0;
+  cols.forEach(function (m) {
+    rows.forEach(function (row) {
+      var r = { x: m.col.x0 * sx, y: row.y0 * sy,
+                w: (m.col.x1 - m.col.x0) * sx, h: (row.y1 - row.y0) * sy };
+      if (!first) first = r;
+      cx.fillStyle = 'rgba(27,58,160,0.12)';
+      cx.fillRect(r.x, r.y, r.w, r.h);
+      cx.strokeStyle = 'rgba(27,58,160,0.6)';
       cx.lineWidth = 1;
-      cx.strokeRect(m.col.x0 * sc, row.y0 * sc, (m.col.x1 - m.col.x0) * sc, (row.y1 - row.y0) * sc);
+      cx.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
+      n++;
     });
   });
-  if (st) st.textContent = 'معاينة الصفحة الأولى — ' + n + ' خانة هتتكتب';
+  /* the picture has to agree with the page under it: the corners of the first
+     mark must land on that cell's own rules, or the marks are not over the
+     cells the writing goes to */
+  var ok = true;
+  if (first) {
+    var sd = src.getContext('2d').getImageData(0, 0, src.width, src.height).data;
+    var inkAt = function (px, py) {
+      for (var dy = -1; dy <= 1; dy++) {
+        for (var dx = -1; dx <= 1; dx++) {
+          var x = Math.round(px) + dx, y = Math.round(py) + dy;
+          if (x < 0 || y < 0 || x >= src.width || y >= src.height) continue;
+          var i = (y * src.width + x) * 4;
+          if (0.299 * sd[i] + 0.587 * sd[i + 1] + 0.114 * sd[i + 2] < 170) return true;
+        }
+      }
+      return false;
+    };
+    ok = inkAt(first.x, first.y) && inkAt(first.x + first.w, first.y) &&
+         inkAt(first.x, first.y + first.h) && inkAt(first.x + first.w, first.y + first.h);
+  }
+  if (st) st.textContent = 'معاينة الصفحة الأولى — ' + (cols.length * S.rows.length) + ' خانة هتتكتب' +
+    (ok ? '' : ' — العلامات مش على خطوط الجدول');
+  return ok;
 };
-
-
 
 /* ---- writing the grades into the PDF with his own glyphs ---- */
 HWP.glyphFor = function (ch) {
