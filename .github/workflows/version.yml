@@ -1,11 +1,14 @@
 name: version
 
-# Issue #31: derive the version bump from the commits on a pull request.
+# Issue #31: derive the version bump from a pull request and hold the merge to it.
 #
-# main is protected (pull request + green "page check", no bypass), so a
-# workflow cannot push a commit back to main. The bump is therefore written on
-# the pull request branch before merge; the merge carries it to main, and
-# tag.yml tags that commit there.
+# main is protected (pull request + green "page check", no bypass), so a workflow
+# cannot push a bump back to main, and a commit pushed by GITHUB_TOKEN leaves the
+# required check waiting for a maintainer. So this job does not write anything: it
+# works out the version the pull request must carry, and fails - naming the exact
+# two edits - until the branch carries it. The bump then lands as a normal push,
+# page check runs on it, and the pull request is mergeable with no click.
+# tag.yml tags the merge on main from VERSION.
 
 on:
   pull_request:
@@ -16,15 +19,14 @@ on:
         description: Pull request number
         required: true
       bump:
-        description: Force a bump instead of deriving it from the commits
+        description: Treat the pull request as this bump instead of deriving it
         type: choice
         options: [derive, major, minor, patch]
         default: derive
 
 permissions:
-  contents: write
+  contents: read
   pull-requests: read
-  actions: write
 
 concurrency:
   group: version-${{ github.event.pull_request.number || inputs.pr }}
@@ -32,10 +34,7 @@ concurrency:
 
 jobs:
   bump:
-    name: bump the version on the pull request
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      github.event.pull_request.head.repo.full_name == github.repository
+    name: version
     runs-on: ubuntu-latest
     steps:
       - name: Resolve the pull request
@@ -48,7 +47,7 @@ jobs:
           set -euo pipefail
           gh api "repos/$REPO/pulls/$PR" > /tmp/pr.json
           if [ "$(jq -r .head.repo.full_name /tmp/pr.json)" != "$REPO" ]; then
-            echo "fork pull request: the bump cannot be pushed back, skipping"
+            echo "fork pull request: no branch here to check, skipping"
             echo "skip=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -63,16 +62,14 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: ${{ steps.pr.outputs.ref }}
-          fetch-depth: 0
-          token: ${{ secrets.GITHUB_TOKEN }}
+          fetch-depth: 1
 
       - uses: actions/setup-node@v4
         if: steps.pr.outputs.skip == 'false'
         with:
           node-version: 20
 
-      - name: Work out the next version
-        id: plan
+      - name: Check the version this pull request must carry
         if: steps.pr.outputs.skip == 'false'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -86,7 +83,6 @@ jobs:
 
           const repo = process.env.REPO;
           const force = (process.env.FORCE || 'derive').trim();
-          const out = (k, v) => fs.appendFileSync(process.env.GITHUB_OUTPUT, k + '=' + v + '\n');
           const fail = (m) => { console.error(m); process.exit(1); };
           const gh = (...args) => execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
 
@@ -105,7 +101,7 @@ jobs:
           }
           if (!/^\d+\.\d+\.\d+$/.test(base)) fail('cannot read the current version from main: got "' + base + '"');
 
-          // derive the bump from the pull request title and its commits, ignoring the bump commits
+          // the bump comes from the pull request title and its commits
           const title = fs.readFileSync('/tmp/title', 'utf8').trim();
           const commits = [title].concat(fs.readFileSync('/tmp/messages.jsonl', 'utf8')
             .split('\n').filter((line) => line.trim()).map((line) => JSON.parse(line)))
@@ -130,8 +126,7 @@ jobs:
           if (force !== 'derive') bump = force;
 
           if (bump === 'none') {
-            console.log('no fix, feat or breaking commits on this pull request: nothing to bump');
-            out('changed', 'false');
+            console.log('no fix, feat or breaking commits here: this pull request carries no version bump');
             process.exit(0);
           }
 
@@ -140,61 +135,39 @@ jobs:
             : bump === 'minor' ? maj + '.' + (min + 1) + '.0'
             : maj + '.' + min + '.' + (pat + 1);
 
+          // what the branch carries now
           const current = fs.existsSync('VERSION') ? fs.readFileSync('VERSION', 'utf8').trim() : '';
           const html = fs.readFileSync('index.html', 'utf8');
           const chipMatch = html.match(CHIP);
           const chip = chipMatch ? chipMatch[1] : '';
-          const count = (html.match(/color:#8d9ab8">v\d+\.\d+\.\d+</g) || []).length;
-          if (count !== 1) fail('expected exactly one version chip in index.html, found ' + count);
+          const chipLine = html.split('\n').findIndex((l) => CHIP.test(l)) + 1;
+          const chipSpan = (html.match(/<span[^>]*color:#8d9ab8[^>]*>v\d+\.\d+\.\d+<\/span>/) || [''])[0];
+          const wantedSpan = chipSpan ? chipSpan.replace(/v\d+\.\d+\.\d+/, 'v' + next) : '<span style="color:#8d9ab8">v' + next + '</span>';
 
-          const cmp = (a, b) => {
-            const x = a.split('.').map(Number), y = b.split('.').map(Number);
-            for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] - y[i];
-            return 0;
-          };
-          if (/^\d+\.\d+\.\d+$/.test(current) && current === chip && cmp(current, next) >= 0) {
-            console.log('the branch already carries v' + current + ', which covers this ' + bump + ' bump');
-            out('changed', 'false');
+          if (current === next && chip === next) {
+            console.log('ok: VERSION and the chip both carry v' + next + ' (' + base + ' + ' + bump + ')');
             process.exit(0);
           }
 
-          fs.writeFileSync('VERSION', next + '\n');
-          fs.writeFileSync('index.html', html.replace(CHIP, 'color:#8d9ab8">v' + next + '<'));
-          console.log('base v' + base + ' + ' + bump + ' -> v' + next);
-          out('bump', bump);
-          out('next', next);
-          out('changed', 'true');
+          fail([
+            '',
+            'This pull request must merge carrying v' + next + '.',
+            '',
+            '  main carries v' + base + ', and this is a ' + bump + ' bump, so the version has to',
+            '  be in the pull request itself. Two edits, both required:',
+            '',
+            '  1. VERSION (repository root)',
+            '     now: ' + (current ? 'v' + current : 'the file does not exist - create it'),
+            '     must contain exactly this one line:',
+            '         ' + next,
+            '',
+            '  2. index.html, line ' + chipLine + ' - the version chip in the intro paragraph',
+            '     now: v' + (chip || '(not found)'),
+            '     must read:',
+            '         ' + wantedSpan,
+            '',
+            '  Commit both to this branch. page check runs on the new commit and this check',
+            '  goes green; nothing else has to be done by hand.',
+            ''
+          ].join('\n'));
           JS
-
-      - name: Commit the bump to the pull request branch
-        if: steps.pr.outputs.skip == 'false' && steps.plan.outputs.changed == 'true'
-        env:
-          REF: ${{ steps.pr.outputs.ref }}
-        run: |
-          set -euo pipefail
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add VERSION index.html
-          git commit -m "chore(version): v${{ steps.plan.outputs.next }} [skip version]"
-          for attempt in 1 2 3; do
-            if git push origin "HEAD:$REF"; then exit 0; fi
-            echo "push rejected, attempt $attempt: rebasing on the branch and retrying"
-            git pull --rebase origin "$REF" || true
-            sleep 5
-          done
-          echo "could not push the bump after 3 attempts" >&2
-          exit 1
-
-      - name: Re-run the page check on the bumped commit
-        if: steps.pr.outputs.skip == 'false' && steps.plan.outputs.changed == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          sleep 5
-          for attempt in 1 2 3; do
-            if gh workflow run ci.yml --ref "${{ steps.pr.outputs.ref }}"; then break; fi
-            echo "dispatch attempt $attempt failed, retrying"
-            sleep 10
-          done
-          echo "dispatched the page check on the bumped commit: a push made with GITHUB_TOKEN does not trigger workflows, and without it the required check would sit at Expected on the new head"
