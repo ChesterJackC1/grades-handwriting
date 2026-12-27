@@ -55,7 +55,7 @@ jobs:
           echo "skip=false" >> "$GITHUB_OUTPUT"
           echo "ref=$(jq -r .head.ref /tmp/pr.json)" >> "$GITHUB_OUTPUT"
           jq -r '[.labels[].name] | join(",")' /tmp/pr.json > /tmp/labels
-          gh api "repos/$REPO/pulls/$PR/commits" --paginate > /tmp/commits.json
+          gh api "repos/$REPO/pulls/$PR/commits" --paginate --jq '.[].commit.message | @json' > /tmp/messages.jsonl
 
       - name: Check out the pull request branch
         if: steps.pr.outputs.skip == 'false'
@@ -105,8 +105,8 @@ jobs:
           if (!/^\d+\.\d+\.\d+$/.test(base)) fail('cannot read the current version from main: got "' + base + '"');
 
           // derive the bump from the commits, ignoring the bump commits themselves
-          const commits = JSON.parse(fs.readFileSync('/tmp/commits.json', 'utf8'))
-            .map((c) => c.commit.message)
+          const commits = fs.readFileSync('/tmp/messages.jsonl', 'utf8')
+            .split('\n').filter((line) => line.trim()).map((line) => JSON.parse(line))
             .filter((m) => !m.includes('[skip version]'));
           let bump = 'none';
           for (const message of commits) {
@@ -190,5 +190,9 @@ jobs:
         run: |
           set -euo pipefail
           sleep 5
-          gh workflow run ci.yml --ref "${{ steps.pr.outputs.ref }}"
+          for attempt in 1 2 3; do
+            if gh workflow run ci.yml --ref "${{ steps.pr.outputs.ref }}"; then break; fi
+            echo "dispatch attempt $attempt failed, retrying"
+            sleep 10
+          done
           echo "dispatched the page check on the bumped commit: a push made with GITHUB_TOKEN does not trigger workflows, and without it the required check would sit at Expected on the new head"
