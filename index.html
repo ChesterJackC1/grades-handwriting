@@ -1655,18 +1655,21 @@ window.HWP = (function () {
     /* the header came out of the PDF in drawing order, one glyph at a time, so
        it is shown the other way round */
     S.cols.forEach(function (c) { c.header = c.header.split('').reverse().join('').trim(); });
-    /* the student rows: the band between two rules, with the code found in it */
+    /* the student rows: the band between two rules, and the code that sits in
+       that band. Every code is placed on the band its baseline falls in. */
     S.rows = [];
     for (var r = 1; r < grid.ys.length - 1; r++) {
-      var y0 = grid.ys[r], y1 = grid.ys[r + 1];
-      var code = '';
-      itemsAll.forEach(function (it) {
-        if (it.y0 < y0 - 3 || it.y0 > y1 + 3) return;
-        var dg = digitsOf(it.str);
-        if (dg.length >= 5 && dg.length <= 9 && !code) code = dg;
-      });
-      S.rows.push({ y0: y0, y1: y1, code: code });
+      S.rows.push({ y0: grid.ys[r], y1: grid.ys[r + 1], code: '' });
     }
+    itemsAll.forEach(function (it) {
+      var dg = digitsOf(it.str);
+      if (dg.length < 5 || dg.length > 9) return;
+      var band = null;
+      S.rows.forEach(function (row) {
+        if (!band && it.y0 >= row.y0 - 4 && it.y0 <= row.y1 + 4) band = row;
+      });
+      if (band && !band.code) band.code = dg;
+    });
     S.rows = S.rows.filter(function (r) { return r.code; });
     return { cols: S.cols.length, rows: S.rows.length, key: S.key, xs: S.rulesX, ys: S.rulesY.length };
   }
@@ -1688,6 +1691,26 @@ HWP.norm = function (s) {
     .replace(/[٠-٩]/g, function (d) { return String.fromCharCode(d.charCodeAt(0) - 0x660 + 48); })
     .replace(/\s+/g, ' ')
     .trim();
+};
+
+/* the sheet's columns, with a header and a few sample values each */
+HWP.sheetColumns = function (model, styles) {
+  if (!model) return [];
+  var out = [], c, r;
+  for (c = 0; c <= model.maxC; c++) {
+    var header = '', samples = [];
+    for (r = 0; r <= Math.min(model.maxR, 60); r++) {
+      var cell = model.cells[r + ':' + c];
+      if (!cell) continue;
+      var t = String(HW.cellText(model, styles, cell, 'arabic') || '').trim();
+      if (!t) continue;
+      if (!header && r <= 2) { header = t; continue; }
+      if (samples.length < 3) samples.push(t);
+    }
+    if (!header && !samples.length) continue;
+    out.push({ c: c, header: header, samples: samples, letter: HW.idxToCol(c) });
+  }
+  return out;
 };
 
 /* the number a PDF column carries: «/ 10», «/ 30», «نظري 60» */
