@@ -1656,15 +1656,19 @@ window.HWP = (function () {
   }
   function mid(w) { return (w.y0 + w.y1) / 2; }
 
-  /* the PDF's text layer hands each run over in the order it is drawn, left to
-     right, so an Arabic word arrives with its letters the wrong way round.
-     Turn a drawn run back into reading order: reverse it, then put the digit
-     and latin runs back the way they read. */
-  function unvisual(s) {
-    var t = String(s == null ? '' : s);
-    if (!/[\u0600-\u06FF]/.test(t)) return t;
-    return t.split('').reverse().join('')
-      .replace(/[0-9A-Za-z\u0660-\u0669]+/g, function (m) { return m.split('').reverse().join(''); });
+  /* the page's text items as they were drawn, with the height kept and the y
+     measured from the top of the page, so a band of the page can be read
+     without guessing where its text sits */
+  async function drawnItems(page, pageH) {
+    var tc = await page.getTextContent();
+    return tc.items.map(function (it) {
+      var yb = it.transform[5], h = it.height || 0;
+      return {
+        str: it.str,
+        x0: it.transform[4], x1: it.transform[4] + (it.width || 0),
+        y: pageH - (yb + h / 2)
+      };
+    }).filter(function (it) { return it.str; });
   }
 
   async function readTemplate(file) {
@@ -1682,6 +1686,7 @@ window.HWP = (function () {
     S.pages = [];
     S.bytes = bytes; S.doc = doc; S.key = keyOf(bytes);
     S.pageW = vp.width / S.scale; S.pageH = vp.height / S.scale;
+    S.textItems = await drawnItems(page, S.pageH);
     S.pageCanvas = canvas;
     S.rulesX = grid.xs; S.rulesY = grid.ys;
     S.cols = [];
@@ -1722,17 +1727,18 @@ window.HWP = (function () {
       if (topRow && Math.abs(bd.y1 - topRow.y0) < 0.8) headBand = bd;
     });
     if (headBand) {
-      all.forEach(function (w) {
-        var c = mid(w);
-        if (c < headBand.y0 || c > headBand.y1) return;
-        var col = S.cols.filter(function (cc) { return (w.x0 + w.x1) / 2 >= cc.x0 && (w.x0 + w.x1) / 2 <= cc.x1; })[0];
-        if (col) (col.parts || (col.parts = [])).push(w);
-      });
+      /* the text layer hands the glyphs over in the order they were drawn, so
+         a column's printed name is rebuilt by reading its own items from the
+         right edge inwards - that is the order it reads in */
+      var band = (S.textItems || []).filter(function (it) { return it.y >= headBand.y0 && it.y <= headBand.y1; });
       S.cols.forEach(function (col) {
-        if (!col.parts) return;
-        /* right to left, which is the order it reads in */
-        col.header = col.parts.sort(function (a, b) { return b.x0 - a.x0; })
-          .map(function (w) { return unvisual(w.str); }).join(' ').trim();
+        var parts = band.filter(function (w) {
+          var xm = (w.x0 + w.x1) / 2;
+          return xm >= col.x0 && xm <= col.x1;
+        });
+        if (!parts.length) return;
+        col.header = parts.sort(function (a, b) { return b.x0 - a.x0; })
+          .map(function (w) { return w.str; }).join('').replace(/\s+/g, ' ').trim();
       });
     }
     /* the other pages: same rules, their own rows */
