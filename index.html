@@ -1618,11 +1618,39 @@ window.HWP = (function () {
       out.push({
         str: it.str.trim(),
         x0: it.transform[4], x1: it.transform[4] + (it.width || 0),
-        y0: it.transform[5], y1: it.transform[5] + (it.height || 0)
+        y0: it.transform[5], y1: it.transform[5] + (it.height || 0),
+        h: it.height || 0
       });
     });
     return out;
   }
+
+  /* glyphs that belong to one another: same line, close together. A code that
+     was drawn in pieces is one word again before anything is placed. */
+  function words(items) {
+    var lines = {}, out = [];
+    items.forEach(function (it) {
+      var k = Math.round(it.y0 + (it.h || 0) / 2);
+      (lines[k] || (lines[k] = [])).push(it);
+    });
+    Object.keys(lines).forEach(function (k) {
+      var list = lines[k].sort(function (a, b) { return a.x0 - b.x0; });
+      var cur = null;
+      list.forEach(function (it) {
+        if (cur && it.x0 - cur.x1 <= 2.5) {
+          cur.str += it.str;
+          cur.x1 = Math.max(cur.x1, it.x1);
+          cur.y0 = Math.min(cur.y0, it.y0);
+          cur.y1 = Math.max(cur.y1, it.y1);
+        } else {
+          cur = { str: it.str, x0: it.x0, x1: it.x1, y0: it.y0, y1: it.y1 };
+          out.push(cur);
+        }
+      });
+    });
+    return out;
+  }
+  function mid(w) { return (w.y0 + w.y1) / 2; }
 
   async function readTemplate(file) {
     await load();
@@ -1644,34 +1672,53 @@ window.HWP = (function () {
     for (var i = 0; i < grid.xs.length - 1; i++) {
       S.cols.push({ x0: grid.xs[i], x1: grid.xs[i + 1], header: '', index: i });
     }
-    /* the header line: the text between the first two horizontal rules */
-    var itemsAll = await items(page);
-    var yTop = grid.ys[0], yBot = grid.ys[1] || grid.ys[0] + 16;
-    itemsAll.forEach(function (it) {
-      if (it.y0 < yTop - 2 || it.y0 > yBot + 2) return;
-      var c = S.cols.filter(function (c) { return it.x0 >= c.x0 - 1 && it.x1 <= c.x1 + 1; })[0];
-      if (c) c.header += it.str;
+    var codeCol = S.cols[S.cols.length - 1];
+    var all = words(await items(page));
+    /* the bands between the horizontal rules */
+    var bands = [];
+    for (var b = 0; b < grid.ys.length - 1; b++) bands.push({ y0: grid.ys[b], y1: grid.ys[b + 1], code: '' });
+    /* every code is a number in the code column; it goes on the band that
+       brackets its centre, and only the nearest band if nothing does */
+    var codes = all.filter(function (w) {
+      var dg = digitsOf(w.str);
+      if (dg.length < 5 || dg.length > 9) return false;
+      var cx = (w.x0 + w.x1) / 2;
+      return cx >= codeCol.x0 - 4 && cx <= codeCol.x1 + 4;
     });
-    /* the header came out of the PDF in drawing order, one glyph at a time, so
-       it is shown the other way round */
-    S.cols.forEach(function (c) { c.header = c.header.split('').reverse().join('').trim(); });
-    /* the student rows: the band between two rules, and the code that sits in
-       that band. Every code is placed on the band its baseline falls in. */
-    S.rows = [];
-    for (var r = 1; r < grid.ys.length - 1; r++) {
-      S.rows.push({ y0: grid.ys[r], y1: grid.ys[r + 1], code: '' });
-    }
-    itemsAll.forEach(function (it) {
-      var dg = digitsOf(it.str);
-      if (dg.length < 5 || dg.length > 9) return;
-      var band = null;
-      S.rows.forEach(function (row) {
-        if (!band && it.y0 >= row.y0 - 4 && it.y0 <= row.y1 + 4) band = row;
+    codes.forEach(function (w) {
+      var c = mid(w), band = null, nearest = null, nd = 1e9;
+      bands.forEach(function (bd) {
+        if (!band && c >= bd.y0 && c <= bd.y1) band = bd;
+        var d = Math.min(Math.abs(c - bd.y0), Math.abs(c - bd.y1));
+        if (d < nd) { nd = d; nearest = bd; }
       });
-      if (band && !band.code) band.code = dg;
+      var target = band || nearest;
+      if (target && !target.code) target.code = digitsOf(w.str);
     });
-    S.rows = S.rows.filter(function (r) { return r.code; });
-    return { cols: S.cols.length, rows: S.rows.length, key: S.key, xs: S.rulesX, ys: S.rulesY.length };
+    S.rows = bands.filter(function (bd) { return bd.code; });
+    /* the header is the band straight above the first student row, and the
+       column numbers are read from that band only */
+    var topRow = S.rows[0];
+    var headBand = null;
+    bands.forEach(function (bd, i) {
+      if (headBand) return;
+      if (topRow && Math.abs(bd.y1 - topRow.y0) < 0.6) headBand = bands[i - 1] || null;
+    });
+    if (headBand) {
+      all.forEach(function (w) {
+        var c = mid(w);
+        if (c < headBand.y0 || c > headBand.y1) return;
+        var col = S.cols.filter(function (cc) { return (w.x0 + w.x1) / 2 >= cc.x0 && (w.x0 + w.x1) / 2 <= cc.x1; })[0];
+        if (col) (col.parts || (col.parts = [])).push(w);
+      });
+      S.cols.forEach(function (col) {
+        if (!col.parts) return;
+        /* right to left, which is the order it reads in */
+        col.header = col.parts.sort(function (a, b) { return b.x0 - a.x0; })
+          .map(function (w) { return w.str; }).join(' ').trim();
+      });
+    }
+    return { cols: S.cols.length, rows: S.rows.length, key: S.key, headers: S.cols.map(function (c) { return c.header; }) };
   }
 
   return { load: load, readTemplate: readTemplate, state: S, digitsOf: digitsOf, western: western };
@@ -1691,26 +1738,6 @@ HWP.norm = function (s) {
     .replace(/[٠-٩]/g, function (d) { return String.fromCharCode(d.charCodeAt(0) - 0x660 + 48); })
     .replace(/\s+/g, ' ')
     .trim();
-};
-
-/* the sheet's columns, with a header and a few sample values each */
-HWP.sheetColumns = function (model, styles) {
-  if (!model) return [];
-  var out = [], c, r;
-  for (c = 0; c <= model.maxC; c++) {
-    var header = '', samples = [];
-    for (r = 0; r <= Math.min(model.maxR, 60); r++) {
-      var cell = model.cells[r + ':' + c];
-      if (!cell) continue;
-      var t = String(HW.cellText(model, styles, cell, 'arabic') || '').trim();
-      if (!t) continue;
-      if (!header && r <= 2) { header = t; continue; }
-      if (samples.length < 3) samples.push(t);
-    }
-    if (!header && !samples.length) continue;
-    out.push({ c: c, header: header, samples: samples, letter: HW.idxToCol(c) });
-  }
-  return out;
 };
 
 /* the number a PDF column carries: «/ 10», «/ 30», «نظري 60» */
@@ -1738,43 +1765,55 @@ HWP.sheetMax = function (model, styles, col) {
   return max;
 };
 
-/* the default mapping: a sheet column whose maximum equals the PDF column's
-   number. If none is exactly equal, the nearest PDF maximum at or above the
-   sheet column's own maximum. Everything else is left alone. */
+/* the grade columns of the sheet: the ones holding numbers, without the code
+   column and without anything that is not a number */
+HWP.gradeCols = function (sheetCols) {
+  var model = window.__hw.state.model, styles = window.__hw.state.book && window.__hw.state.book.styles;
+  var out = [];
+  sheetCols.forEach(function (sc) {
+    var max = HWP.sheetMax(model, styles, sc.c);
+    if (max === null || max <= 0 || max > 200) return;   /* codes and dates are not grades */
+    out.push({ col: sc, max: max });
+  });
+  return out;
+};
+
+/* the default mapping, the way he grades: the sheet's two grade columns are
+   compared with each other, not with the header numbers. The smaller maximum is
+   «أعمال فصل» and the larger is «عملي», so a class where nobody reached full
+   marks still maps. The header numbers are only a sanity check and the display;
+   if there are more than two grade columns the nearest maximum at or above the
+   sheet's own maximum is used, and the rest are left for him. */
 HWP.defaultMap = function (pdfCols, sheetCols) {
-  var used = {}, map = [];
-  var pdfNums = pdfCols.map(function (c) { return HWP.pdfMax(c.header); });
-  var sheetNums = sheetCols.map(function (sc) { return HWP.sheetMax(window.__hw.state.model, window.__hw.state.book && window.__hw.state.book.styles, sc.c); });
+  var map = pdfCols.map(function (col) { return { col: col, sheet: null, by: '' }; });
+  var grades = HWP.gradeCols(sheetCols);
+  if (!grades.length) return map;
+  grades.sort(function (a, b) { return a.max - b.max; });
+  function findCol(word) {
+    var i = -1;
+    pdfCols.forEach(function (c, k) {
+      if (i < 0 && HWP.norm(c.header).indexOf(word) >= 0) i = k;
+    });
+    return i;
+  }
+  var iWork = findCol('اعمال');          /* أعمال فصل */
+  var iPrac = findCol('عملي');
+  if (grades.length === 2 && iWork >= 0 && iPrac >= 0) {
+    map[iWork].sheet = grades[0].col.c; map[iWork].by = 'max-small';
+    map[iPrac].sheet = grades[1].col.c; map[iPrac].by = 'max-large';
+    return map;
+  }
+  /* more than two, or the headers did not name the two: nearest maximum above */
+  var used = {};
   pdfCols.forEach(function (col, i) {
-    map.push({ col: col, sheet: null, by: '' });
-  });
-  /* exact matches first, then the nearest maximum at or above */
-  pdfCols.forEach(function (col, i) {
-    var n = pdfNums[i];
+    var n = HWP.pdfMax(col.header);
     if (n === null) return;
-    for (var k = 0; k < sheetCols.length; k++) {
-      if (used[sheetCols[k].c]) continue;
-      if (sheetNums[k] === n) { map[i].sheet = sheetCols[k].c; map[i].by = 'max'; used[sheetCols[k].c] = 1; return; }
-    }
-  });
-  pdfCols.forEach(function (col, i) {
-    if (map[i].sheet !== null) return;
-    var n = pdfNums[i];
-    if (n === null) return;
-    var bestK = -1, bestPdf = null;
-    for (var k = 0; k < sheetCols.length; k++) {
-      if (used[sheetCols[k].c] || sheetNums[k] === null) continue;
-      /* the nearest PDF maximum that is at or above this sheet column's max */
-      var candidates = pdfCols.map(function (c2, j) { return { j: j, n: pdfNums[j] }; })
-        .filter(function (c2) { return c2.n !== null && c2.n >= sheetNums[k] && !map[c2.j].sheet && c2.j !== i; });
-      if (!candidates.length) continue;
-      candidates.sort(function (a, b) { return a.n - b.n; });
-      var cand = candidates[0];
-      if (cand.j !== i) continue;
-      bestK = k; bestPdf = cand;
-      break;
-    }
-    if (bestK >= 0) { map[i].sheet = sheetCols[bestK].c; map[i].by = 'near'; used[sheetCols[bestK].c] = 1; }
+    var best = null;
+    grades.forEach(function (g) {
+      if (used[g.col.c]) return;
+      if (best === null || Math.abs(g.max - n) < Math.abs(best.max - n)) best = g;
+    });
+    if (best) { map[i].sheet = best.col.c; map[i].by = 'near'; used[best.col.c] = 1; }
   });
   return map;
 };
