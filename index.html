@@ -1610,16 +1610,19 @@ window.HWP = (function () {
   }
 
   /* text items in page points */
-  async function items(page) {
+  /* text items in page points, measured from the top of the page like the
+     scanned rules are, so a band and a line of text can be compared directly */
+  async function items(page, pageH) {
     var tc = await page.getTextContent();
     var out = [];
     tc.items.forEach(function (it) {
       if (!it.str || !it.str.trim()) return;
+      var yb = it.transform[5], h = it.height || 0;
       out.push({
         str: it.str.trim(),
         x0: it.transform[4], x1: it.transform[4] + (it.width || 0),
-        y0: it.transform[5], y1: it.transform[5] + (it.height || 0),
-        h: it.height || 0
+        y0: pageH - (yb + h), y1: pageH - yb,
+        h: h
       });
     });
     return out;
@@ -1673,7 +1676,7 @@ window.HWP = (function () {
       S.cols.push({ x0: grid.xs[i], x1: grid.xs[i + 1], header: '', index: i });
     }
     var codeCol = S.cols[S.cols.length - 1];
-    var all = words(await items(page));
+    var all = words(await items(page, vp.height / S.scale));
     /* the bands between the horizontal rules */
     var bands = [];
     for (var b = 0; b < grid.ys.length - 1; b++) bands.push({ y0: grid.ys[b], y1: grid.ys[b + 1], code: '' });
@@ -1700,9 +1703,10 @@ window.HWP = (function () {
        column numbers are read from that band only */
     var topRow = S.rows[0];
     var headBand = null;
-    bands.forEach(function (bd, i) {
+    bands.forEach(function (bd) {
       if (headBand) return;
-      if (topRow && Math.abs(bd.y1 - topRow.y0) < 0.6) headBand = bands[i - 1] || null;
+      /* the band that ends where the first student row begins is the header */
+      if (topRow && Math.abs(bd.y1 - topRow.y0) < 0.8) headBand = bd;
     });
     if (headBand) {
       all.forEach(function (w) {
@@ -1724,7 +1728,6 @@ window.HWP = (function () {
   return { load: load, readTemplate: readTemplate, state: S, digitsOf: digitsOf, western: western };
 })();
 
-var HWP = window.HWP;
 /* ---- the mapping between the PDF's columns and the sheet's columns.
    A column identifies itself by its maximum: the PDF header carries it
    («أعمال فصل / 10», «عملي / 30», «نظري 60»), and the sheet column that reaches
@@ -1789,15 +1792,15 @@ HWP.defaultMap = function (pdfCols, sheetCols) {
   var grades = HWP.gradeCols(sheetCols);
   if (!grades.length) return map;
   grades.sort(function (a, b) { return a.max - b.max; });
-  function findCol(word) {
+  /* the two target columns are found by the number the header carries, which is
+     printed in digits and survives any font trouble */
+  function findNum(n) {
     var i = -1;
-    pdfCols.forEach(function (c, k) {
-      if (i < 0 && HWP.norm(c.header).indexOf(word) >= 0) i = k;
-    });
+    pdfCols.forEach(function (c, k) { if (i < 0 && HWP.pdfMax(c.header) === n) i = k; });
     return i;
   }
-  var iWork = findCol('اعمال');          /* أعمال فصل */
-  var iPrac = findCol('عملي');
+  var iWork = findNum(10);               /* أعمال فصل / 10 */
+  var iPrac = findNum(30);               /* عملي / 30 */
   if (grades.length === 2 && iWork >= 0 && iPrac >= 0) {
     map[iWork].sheet = grades[0].col.c; map[iWork].by = 'max-small';
     map[iPrac].sheet = grades[1].col.c; map[iPrac].by = 'max-large';
