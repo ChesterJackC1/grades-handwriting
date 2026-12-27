@@ -2257,13 +2257,24 @@ HWP.download = function () {
 
 /* print the written file: it opens in the browser's own PDF viewer, which is
    what he prints from, and the print dialog is opened on it directly */
+/* print the file that is already in the frame: the frame's own document is
+   what the browser prints, so there is no window for it to block and no
+   second copy of the bytes. Where the frame cannot print, the file is
+   downloaded and he is told - a button labelled print never hands him a file
+   and says nothing. */
 HWP.print = function () {
-  var S = HWP.state;
+  var S = HWP.state, v = document.getElementById('pdfView');
+  var st = document.getElementById('pdfStatus');
   if (!S.outBytes) return;
-  var blob = new Blob([S.outBytes], { type: 'application/pdf' });
-  var url = URL.createObjectURL(blob);
-  var w = window.open(url, '_blank');
-  if (w) setTimeout(function () { try { w.focus(); w.print(); } catch (e) {} }, 2000);
+  if (v && !v.classList.contains('hidden') && v.contentWindow) {
+    try {
+      v.contentWindow.focus();
+      v.contentWindow.print();
+      return;
+    } catch (e) { /* the frame refused: fall through to the visible fallback */ }
+  }
+  HWP.download();
+  if (st) st.textContent = 'الطباعة من الصفحة دي مش مسموحة في المتصفح ده، فالملف اتحمّل — اطبعه من الملف اللي اتحمّل.';
 };
 /* nothing upstream can leave a stale file on the buttons */
 HWP.invalidateOut = function () {
