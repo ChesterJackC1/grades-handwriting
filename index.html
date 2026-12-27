@@ -1580,7 +1580,8 @@ window.HWP = (function () {
     for (y = 0; y < h; y++) if (rowDark[y] > 0.55) ys.push(y);
     var rulesY = merge(ys, 2);
     if (rulesY.length < 3) return null;
-    var top = rulesY[0], bottom = rulesY[rulesY.length - 1];
+    /* whole pixels: a fractional row would read past the end of the buffer */
+    var top = Math.round(rulesY[0]), bottom = Math.round(rulesY[rulesY.length - 1]);
     /* vertical rules: a column dark down most of the table */
     var band = bottom - top;
     var colDark = new Float32Array(w);
@@ -1741,6 +1742,26 @@ HWP.norm = function (s) {
     .replace(/[٠-٩]/g, function (d) { return String.fromCharCode(d.charCodeAt(0) - 0x660 + 48); })
     .replace(/\s+/g, ' ')
     .trim();
+};
+
+/* the sheet's columns, with a header and a few sample values each */
+HWP.sheetColumns = function (model, styles) {
+  if (!model) return [];
+  var out = [], c, r;
+  for (c = 0; c <= model.maxC; c++) {
+    var header = '', samples = [];
+    for (r = 0; r <= Math.min(model.maxR, 60); r++) {
+      var cell = model.cells[r + ':' + c];
+      if (!cell) continue;
+      var t = String(HW.cellText(model, styles, cell, 'arabic') || '').trim();
+      if (!t) continue;
+      if (!header && r <= 2) { header = t; continue; }
+      if (samples.length < 3) samples.push(t);
+    }
+    if (!header && !samples.length) continue;
+    out.push({ c: c, header: header, samples: samples, letter: HW.idxToCol(c) });
+  }
+  return out;
 };
 
 /* the number a PDF column carries: «/ 10», «/ 30», «نظري 60» */
