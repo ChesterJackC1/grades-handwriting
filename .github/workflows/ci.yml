@@ -26,7 +26,7 @@ jobs:
           blocks.forEach((b, i) => {
             try { new Function(b); } catch (e) { console.error('script block ' + i + ': ' + e.message); bad++; }
           });
-          const ids = ['file', 'sampleFiles', 'readSample', 'useGlyphs', 'pdfIn', 'pdfRead', 'pdfCanvas', 's5', 'tabGen', 'tabUp', 'paneGen', 'paneUp', 'genEmpty', 'pdfView', 'upReshuffle', 'pdfDl', 'pdfPrint'];
+          const ids = ['file', 'sampleFiles', 'readSample', 'useGlyphs', 'pdfIn', 'pdfRead', 'pdfCanvas', 's5', 'tabGen', 'tabUp', 'paneGen', 'paneUp', 'genEmpty', 'pdfPages', 'upReshuffle', 'pdfDl', 'pdfPrint'];
           const missing = ids.filter(id => !new RegExp('id="' + id + '"').test(html));
           if (missing.length) { console.error('missing ids: ' + missing.join(', ')); bad++; }
           /* an element that was removed must not be reached for again: the id and
