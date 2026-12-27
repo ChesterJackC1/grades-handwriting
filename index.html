@@ -2808,9 +2808,12 @@ HW.download = function (blob, filename) {
     if (!crops.length) return;
     var t = ev.target;
     if (t && (t.tagName === 'SELECT' || t.tagName === 'INPUT')) return;  /* the control keeps its own keys */
-    /* the arrows only move: they never change a value */
-    if (ev.key === 'ArrowRight') { ev.preventDefault(); focusTile(i + 1); return; }
-    if (ev.key === 'ArrowLeft') { ev.preventDefault(); focusTile(i - 1); return; }
+    /* the arrows only move: they never change a value. They are spatial - right
+       goes to the tile drawn on the right, whichever way the reading order runs.
+       The grid is RTL, so the tile to the right is the earlier one. */
+    var rtl = getComputedStyle($('crops')).direction === 'rtl';
+    if (ev.key === 'ArrowRight') { ev.preventDefault(); focusTile(i + (rtl ? -1 : 1)); return; }
+    if (ev.key === 'ArrowLeft') { ev.preventDefault(); focusTile(i + (rtl ? 1 : -1)); return; }
     if (ev.key === 'ArrowDown') { ev.preventDefault(); focusTile(i + tilesPerRow()); return; }
     if (ev.key === 'ArrowUp') { ev.preventDefault(); focusTile(i - tilesPerRow()); return; }
     if (ev.key === 'Backspace') {      /* unchanged: clear the tile before and go to it */
@@ -2836,8 +2839,9 @@ HW.download = function (blob, filename) {
     setCropLabel(c, c.__tile, lab);
     focusTile(i + 1);
   }
-  /* the skip button: move on without changing anything, the same step the right
-     arrow takes */
+  /* the skip button: move on without changing anything, one tile forward in the
+     reading order. This is deliberately not tied to an arrow: the arrows are
+     spatial now, and forward is not always the right-hand tile. */
   function skipTile() {
     var view = state.view || [];
     if (!view.length) return;
