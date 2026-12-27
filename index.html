@@ -2051,7 +2051,7 @@ HWP.matchAll = function () {
 };
 
 HWP.write = async function () {
-  await load();
+  await HWP.load();
   var PDFLib = window.PDFLib, hw = window.__hw, S = HWP.state;
   if (!S.rows.length) throw new Error('اقرأ الكشف الأول.');
   if (!hw.state.glyphSet) throw new Error('لازم تقرأ خطك من صورة الأول — قسم 4.');
