@@ -132,7 +132,7 @@ jobs:
           if (bump === 'none') {
             console.log('no fix, feat or breaking commits on this pull request: nothing to bump');
             out('changed', 'false');
-            return;
+            process.exit(0);
           }
 
           const [maj, min, pat] = base.split('.').map(Number);
@@ -155,7 +155,7 @@ jobs:
           if (/^\d+\.\d+\.\d+$/.test(current) && current === chip && cmp(current, next) >= 0) {
             console.log('the branch already carries v' + current + ', which covers this ' + bump + ' bump');
             out('changed', 'false');
-            return;
+            process.exit(0);
           }
 
           fs.writeFileSync('VERSION', next + '\n');
