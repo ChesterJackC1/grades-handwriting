@@ -60,6 +60,8 @@
   .crop .off { direction:ltr; }
   .crop:focus { outline:2px solid var(--acc); outline-offset:1px; }
   .crop .prev { display:block; width:100%; height:auto; margin-top:4px; border:1px dashed var(--line); border-radius:6px; background:#fff; }
+  .crop.bad { border-color:#e0a800; background:#fffdf3; box-shadow:inset 0 0 0 1px #f0c65a; }
+  .crop .why { font-size:11px; color:#8a5a00; margin-top:3px; }
   .spin { display:inline-block; width:14px; height:14px; border:2px solid #c3cbe0; border-top-color:var(--acc); border-radius:50%; animation:sp .8s linear infinite; vertical-align:-2px; }
   @keyframes sp { to { transform:rotate(360deg); } }
 </style>
@@ -68,7 +70,7 @@
 <body>
 <header>
   <h1>كشف درجات بخط اليد</h1>
-  <p>ارفع شيت الإكسل، اختار أعمدة الدرجات، ونزّل كشف PDF مطابق للشيت لكن الدرجات مكتوبة بخط اليد بقلم أزرق. <span style="color:#8d9ab8">v1.16</span></p>
+  <p>ارفع شيت الإكسل، اختار أعمدة الدرجات، ونزّل كشف PDF مطابق للشيت لكن الدرجات مكتوبة بخط اليد بقلم أزرق. <span style="color:#8d9ab8">v1.17</span></p>
 </header>
 <main>
   <section class="card" id="s1">
@@ -192,6 +194,7 @@
       <button id="getTemplate" class="ghost small">حمّل نموذج الكتابة (PDF)</button>
       <span id="sampleStatus" class="muted"></span>
     </div>
+    <div class="warn" id="cropWarn" hidden><span id="cropWarnTxt"></span> <button id="onlyBad" class="ghost small" style="margin-inline-start:8px">ورّيني هم بس</button></div>
     <div class="crops" id="crops"></div>
     <div class="muted" id="cropHint" style="margin-top:8px">كيبورد: علّم على أي حرف واضغط ٠-٩ (أو 0-9) — يسمّيه وينتقل للي بعده · S أو ص = صفر · G أو غ = غ · Backspace أو ← يرجع للي قبله ويمسحه · والقوايم تحت كل حرف شغالة للتعديل</div>
     <div class="row" style="margin-top:10px">
@@ -1660,6 +1663,32 @@ HWG.sortBoxes = function (boxes) {
   return out;
 };
 
+/* ---- a crop that does not match its own character.
+   normalise already measures each character's median crop height; a crop more
+   than a third off that median is a bad cut or a wrong label, and the renderer
+   would print it silently. This is the measurement; the grid is what shows it.
+   Only labelled crops take part, so a photo where nothing has been recognised
+   yet measures nothing and flags nothing. */
+HWG.OUTLIER = 0.35;
+HWG.outliers = function (crops) {
+  var by = {}, out = [], list = crops || [];
+  list.forEach(function (c) {
+    c.outlier = null;
+    if (c.label) (by[c.label] || (by[c.label] = [])).push(c);
+  });
+  Object.keys(by).forEach(function (L) {
+    var grp = by[L];
+    if (grp.length < 2) return;            /* one crop is its own median */
+    var med = HWG.median(grp.map(function (c) { return c.h; }));
+    if (!med) return;
+    grp.forEach(function (c) {
+      var d = (c.h - med) / med;
+      if (Math.abs(d) > HWG.OUTLIER) { c.outlier = { med: med, dev: d }; out.push(c); }
+    });
+  });
+  return out;
+};
+
 /* cut one glyph out of the photo, keeping the pen colour */
 HWG.crop = function (A, box, pad) {
   pad = pad === undefined ? 2 : pad;
@@ -1771,6 +1800,162 @@ HWG.canvasOf = function (crop) {
   });
 };
 
+/* ---- reading each square with a pretrained classifier.
+   The shape matcher compares outlines; this reads the square the way a person
+   does. It is a pre-fill and nothing more: a reading is used only when the
+   model is sure of it, and a square it is not sure about is left for the
+   operator to label, exactly as before. The network is a 0.5 MB ONNX file that
+   ships with this page and runs in the browser; if it cannot be loaded the grid
+   behaves the way it always did. */
+HWG.OCR = (function () {
+  var RUNTIME = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.23.0/dist/ort.min.js';
+  var RUNTIME_DIR = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.23.0/dist/';
+  var MODEL = 'model.onnx';
+  var HIGH = 32, WIDE = 44, ABSENT = 10, NOT_A_NUMBER = 11, EMPTY = 12;
+  var CUT = 0.9;                  /* a reading below this is not applied */
+  var CELL_H = 96, CELL_W = 132;  /* 32:44, the shape the model reads */
+  var FILL = 0.7;                 /* the writing fills 70% of the cell height */
+  var MAX_ASPECT = 1.5;           /* wider than this is two marks joined, not one square */
+  var DIGITS = ['\u0660','\u0661','\u0662','\u0663','\u0664','\u0665','\u0666','\u0667','\u0668','\u0669'];
+  var pending = null;
+
+  function nearest(x) { return Math.floor(x + 0.5); }
+
+  function boot() {
+    if (pending) return pending;
+    pending = (async function () {
+      if (!window.ort) {
+        await new Promise(function (res, rej) {
+          var s = document.createElement('script');
+          s.src = RUNTIME;
+          s.onload = res;
+          s.onerror = function () { rej(new Error('\u0627\u0644\u0645\u0648\u062f\u064a\u0644 \u0645\u0634 \u0645\u0648\u062c\u0648\u062f')); };
+          document.head.appendChild(s);
+        });
+      }
+      window.ort.env.wasm.wasmPaths = RUNTIME_DIR;
+      var buf = await (await fetch(MODEL)).arrayBuffer();
+      return await window.ort.InferenceSession.create(buf);
+    })();
+    pending.catch(function () { pending = null; });
+    return pending;
+  }
+
+  /* the crop on a plain white cell, centred, writing 70% as tall as the cell -
+     the way the model was measured */
+  function cellPixels(img) {
+    var cv = document.createElement('canvas');
+    cv.width = CELL_W; cv.height = CELL_H;
+    var cx = cv.getContext('2d');
+    cx.fillStyle = '#fff';
+    cx.fillRect(0, 0, CELL_W, CELL_H);
+    var w = img.naturalWidth || img.width || 1, h = img.naturalHeight || img.height || 1;
+    var dh = Math.max(1, Math.round(CELL_H * FILL)), dw = Math.max(1, Math.round(w * dh / h));
+    cx.drawImage(img, Math.round((CELL_W - dw) / 2), Math.round((CELL_H - dh) / 2), dw, dh);
+    return cx.getImageData(0, 0, CELL_W, CELL_H);
+  }
+
+  /* the cell down to the model's 32x44, 0 = paper and 1 = ink: paper and ink
+     levels are taken from inside the square, away from the ruling */
+  function patch(id) {
+    var w = id.width, h = id.height, d = id.data, i, x, y, p;
+    var dark = new Float64Array(w * h);
+    for (i = 0; i < w * h; i++) dark[i] = Math.min(d[i * 4], d[i * 4 + 1]);
+    var f = h / HIGH, W = Math.max(8, nearest(w / f));
+    var full = new Float64Array(HIGH * W);
+    for (y = 0; y < HIGH; y++) {
+      var c = Math.trunc(f * y), e = Math.max(c + 1, Math.trunc(f * (y + 1)));
+      for (x = 0; x < W; x++) {
+        var a = Math.trunc(w * x / W), b = Math.max(a + 1, Math.trunc(w * (x + 1) / W));
+        var s = 0, n = 0;
+        for (var yy = c; yy < e; yy++) { for (var xx = a; xx < b; xx++) { s += dark[yy * w + xx]; n++; } }
+        full[y * W + x] = s / n;
+      }
+    }
+    var mx = nearest(W * 0.14), my = 4, inner = [];
+    for (y = my; y < HIGH - my; y++) { for (x = mx; x < W - mx; x++) inner.push(full[y * W + x]); }
+    inner.sort(function (u, v) { return u - v; });
+    var paper = inner[Math.trunc(inner.length * 0.7)], inkLvl = inner[Math.trunc(inner.length * 0.01)];
+    var span = Math.max(45, paper - inkLvl);
+    var mid = W / 2;
+    if (W > WIDE) {
+      var sw = 0, swx = 0;
+      for (y = my; y < HIGH - my; y++) {
+        for (x = mx; x < W - mx; x++) {
+          var v = Math.max(0, paper - full[y * W + x] - span * 0.35);
+          sw += v; swx += v * x;
+        }
+      }
+      if (sw) mid = swx / sw;
+      mid = Math.max(WIDE / 2, Math.min(W - WIDE / 2, mid));
+    }
+    var start = nearest(mid - WIDE / 2);
+    var ink = new Float32Array(HIGH * WIDE);
+    for (y = 0; y < HIGH; y++) {
+      for (x = 0; x < WIDE; x++) {
+        p = x + start;
+        if (p >= 0 && p < W) {
+          var q = (paper - full[y * W + p]) / span;
+          ink[y * WIDE + x] = q < 0 ? 0 : (q > 1 ? 1 : q);
+        }
+      }
+    }
+    return { data: ink, bare: (paper - inkLvl < 16) };
+  }
+
+  /* probabilities -> what was written. '' for an empty square, 'غ' for an
+     absence, '' for writing that is not a number (his ٠ is a bare dot and comes
+     back that way), and the digits otherwise */
+  function decode(tens, unit, half) {
+    var t = 0, u = 0, i;
+    for (i = 1; i < 10; i++) if (tens[i] > tens[t]) t = i;
+    for (i = 1; i < 13; i++) if (unit[i] > unit[u]) u = i;
+    var hf = half[1] > half[0] ? 1 : 0;
+    var sure = tens[t] * unit[u] * half[hf];
+    if (u === EMPTY) return { text: '', conf: unit[u], half: 0 };
+    if (u === ABSENT) return { text: '\u063a', conf: sure, half: hf };
+    if (u === NOT_A_NUMBER) return { text: '', conf: 0, half: hf };
+    return { text: (t ? DIGITS[t] : '') + DIGITS[u], conf: sure, half: hf };
+  }
+
+  function imageOf(c) {
+    return new Promise(function (res) {
+      var im = new Image();
+      im.onload = function () { res(im); };
+      im.onerror = function () { res(null); };
+      im.src = c.dataURL;
+    });
+  }
+
+  /* one reading per crop, stored on the crop as c.ocr */
+  async function read(crops) {
+    var sess = await boot();
+    for (var i = 0; i < crops.length; i++) {
+      var c = crops[i];
+      c.ocr = null;
+      var w = c.w || 1, h = c.h || 1;
+      if (w / h > MAX_ASPECT) continue;   /* two marks joined: not one square */
+      var img = await imageOf(c);
+      if (!img) continue;
+      var cell = patch(cellPixels(img));
+      if (cell.bare) continue;
+      var out = await sess.run({ ink: new window.ort.Tensor('float32', cell.data, [1, 1, HIGH, WIDE]) });
+      c.ocr = decode(out.tens.data, out.unit.data, out.half.data);
+    }
+  }
+
+  /* the label this crop gets from the model, or '' when it is left for the
+     operator: unsure, empty, not a number, or a half grade (which is not one
+     character and has no place in the label list) */
+  function label(c) {
+    var o = c.ocr;
+    if (!o || !o.text || o.half || o.conf < CUT) return '';
+    return o.text;
+  }
+
+  return { read: read, label: label, CUT: CUT };
+})();
+
 /* whole photo -> named crops */
 HWG.readPhoto = async function (img, opts) {
   opts = opts || {};
@@ -1822,6 +2007,9 @@ HWG.readPhoto = async function (img, opts) {
       crops[i].label = g.label;
       crops[i].score = g.score;
     }
+    /* the model reads the square; a failure here leaves the shape matcher's
+       labels alone, so a page that cannot reach the network still works */
+    try { await HWG.OCR.read(crops); } catch (e) { /* the matcher stands alone */ }
   }
   return { crops: crops, thr: A.thr, w: A.w, h: A.h };
 };
@@ -2039,7 +2227,7 @@ HW.download = function (blob, filename) {
 </script>
 <script>(function () {
   var $ = function (id) { return document.getElementById(id); };
-  var state = { buf: null, name: 'grades', book: null, model: null, canvases: [], paper: null, opts: null, customFont: false, seed: 12345, sampleCrops: null, glyphSet: null };
+  var state = { buf: null, name: 'grades', book: null, model: null, canvases: [], paper: null, opts: null, customFont: false, seed: 12345, sampleCrops: null, glyphSet: null, onlyBad: false };
   var ALL_FONTS = ['HW Caveat', 'HW Kalam', 'HW Patrick', 'HW Shadows'];
 
   function status(html) { $('status').innerHTML = html || ''; }
@@ -2579,6 +2767,7 @@ HW.download = function (blob, filename) {
     var named = (state.sampleCrops || []).filter(function (x) { return x.label; }).length;
     $('useGlyphs').disabled = !named;
     $('sampleStatus').textContent = named + ' من ' + (state.sampleCrops || []).length + ' متسمّى — كمل بالكيبورد أو صحّح من القايمة';
+    refreshOutliers();
   }
   function onCropKey(ev, i) {
     var crops = state.sampleCrops || [];
@@ -2679,11 +2868,13 @@ HW.download = function (blob, filename) {
         drawPreview(cv, c, set);
         var named = (state.sampleCrops || []).filter(function (x) { return x.label; }).length;
         $('useGlyphs').disabled = !named;
+        refreshOutliers();
       };
-      if (c.score !== undefined) {
+      var conf = (c.ocr && c.ocr.text) ? c.ocr.conf : c.score;
+      if (conf !== undefined) {
         var sc = document.createElement('div');
         sc.className = 'sc';
-        sc.textContent = Math.round(c.score * 100) + '%';
+        sc.textContent = Math.round(conf * 100) + '%';
         d.appendChild(sc);
       }
       box.appendChild(d);
@@ -2691,6 +2882,59 @@ HW.download = function (blob, filename) {
       drawPreview(cv, c, gridSet);
     });
     state.previews = previews;
+    refreshOutliers();
+  }
+
+  /* ---- show the crops that do not match their character, and let the operator
+     look at just those. Nothing here changes a crop, a label or the print. ---- */
+  function outlierLine(n) {
+    if (n === 1) return 'حرف واحد مش مظبوط — راجعه';
+    if (n === 2) return 'حرفين مش مظبوطين — راجعهم';
+    if (n <= 10) return n + ' حروف مش مظبوطة — راجعهم';
+    return n + ' حرف مش مظبوط — راجعهم';
+  }
+
+  function refreshOutliers() {
+    var crops = state.sampleCrops || [];
+    var bad = HWG.outliers(crops);
+    var tiles = document.querySelectorAll('#crops .crop');
+    crops.forEach(function (c, i) {
+      var t = tiles[i];
+      if (!t) return;
+      t.classList.toggle('bad', !!c.outlier);
+      var why = t.querySelector('.why');
+      if (c.outlier) {
+        if (!why) { why = document.createElement('div'); why.className = 'why'; t.appendChild(why); }
+        why.textContent = Math.round(c.h) + 'px من ' + Math.round(c.outlier.med) + 'px';
+        why.title = 'مقاس القصّة ' + Math.round(c.h) + 'px مش زي مقاس حرفه ' + Math.round(c.outlier.med) + 'px — قصّة غلط أو تسمية غلط';
+      } else if (why) why.parentNode.removeChild(why);
+    });
+    var line = $('cropWarn');
+    if (!line) return;
+    if (!bad.length) {
+      /* nothing flagged any more: the filter must not keep tiles hidden behind
+         a button that is no longer there */
+      line.hidden = true;
+      state.onlyBad = false;
+      crops.forEach(function (c, i) { if (tiles[i]) tiles[i].hidden = false; });
+      return;
+    }
+    line.hidden = false;
+    $('cropWarnTxt').textContent = outlierLine(bad.length);
+    $('onlyBad').textContent = state.onlyBad ? 'ورّيني الكل' : 'ورّيني هم بس';
+    var shown = 0;
+    crops.forEach(function (c, i) {
+      var t = tiles[i];
+      if (!t) return;
+      t.hidden = !!(state.onlyBad && !c.outlier);
+      if (!t.hidden) shown++;
+    });
+    if (!shown) { state.onlyBad = false; refreshOutliers(); }
+  }
+
+  function toggleOnlyBad() {
+    state.onlyBad = !state.onlyBad;
+    refreshOutliers();
   }
 
   async function readSample() {
@@ -2721,14 +2965,22 @@ HW.download = function (blob, filename) {
     }
     if (mode === 'template') crops.forEach(function (c, i) { c.label = HWG.SEQ[Math.min(HWG.SEQ.length - 1, Math.floor(i / 3))]; });
     else if (mode === 'seq') crops.forEach(function (c, i) { c.label = HWG.SEQ[i % HWG.SEQ.length]; });
-    else crops.forEach(function (c) { c.label = c.guess || ''; });
+    else crops.forEach(function (c) {
+      var o = HWG.OCR.label(c);
+      c.label = o || c.guess || '';
+      c.fromOCR = !!o;
+    });
     /* offsets are left as they are: a relabel or a new order must not wipe an
        offset the operator set, and a character's default fills only the crops
        that carry none of their own (HWG.offOf) */
     cropGrid(crops);
     var named = crops.filter(function (c) { return c.label; }).length;
     var how = mode === 'template' ? 'نموذج مطبوع' : mode === 'seq' ? 'بالترتيب' : 'تخمين الشكل';
-    $('sampleStatus').textContent = crops.length + ' حرف اتقطّع، ' + named + ' متسمّى (' + how + ') — راجعهم وصحّح أي حرف غلط';
+    var readByModel = crops.filter(function (c) { return c.fromOCR; }).length;
+    $('sampleStatus').textContent = crops.length + ' حرف اتقطّع، ' + named + ' متسمّى (' + how + ')' +
+      (readByModel ? '، ' + readByModel + ' منهم قرأهم الموديل' : '') +
+      ' — راجعهم وصحّح أي حرف غلط' +
+      (crops.length - named ? '، و' + (crops.length - named) + ' محتاجين تسمية' : '');
     $('useGlyphs').disabled = !named;
   }
 
@@ -2789,6 +3041,7 @@ HW.download = function (blob, filename) {
       el.addEventListener('change', refreshPreviews);
     });
     $('readSample').onclick = readSample;
+    $('onlyBad').onclick = toggleOnlyBad;
     $('orderSel').onchange = function () { applyOrder(this.value); };
     $('getTemplate').onclick = function () {
       var b = window.HW_TEMPLATE;
