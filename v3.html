@@ -959,6 +959,37 @@ button.tab.on{background:var(--surface);color:var(--txt);font-weight:600;box-sha
 #paperPlaceholder{min-height:320px;display:flex;align-items:center;justify-content:center;color:var(--mut);font-size:12px;padding:24px;text-align:center}
 .paperpane .pstage{align-items:flex-start}
 #pstat{font-size:11px}
+
+/* ---- the hint under the two source cards: a hint, not a control ---- */
+.srcjoin{background:transparent;border:0;padding:1px 0;margin-top:11px;color:var(--mut)}
+.srcjoin .arw{color:var(--mut-2)}
+.srcjoin b{color:var(--txt)}
+.srcjoin .who{display:none}
+
+/* the native picker is never shown: the page's own button opens it */
+.pdfin{position:absolute!important;width:1px!important;height:1px!important;opacity:0!important;pointer-events:none!important;margin:0!important}
+.srcfoot{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.srcfoot .fname{font-size:11.5px;color:var(--txt);max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:ltr;text-align:right}
+#s5 .drop .fname{font-size:11.5px;color:var(--txt);max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:ltr;text-align:right}
+label[for="pdfIn1"],label[for="pdfIn"]{cursor:pointer;display:inline-flex;align-items:center;height:31px;padding:0 11px;border-radius:9px;border:1px solid var(--line-2);background:var(--surface);color:var(--txt);font-size:12px;font-weight:600;box-shadow:var(--sh-1)}
+label[for="pdfIn1"]:hover,label[for="pdfIn"]:hover{background:var(--surface-3)}
+
+/* ---- the two source cards are one shape: same empty box, same filled card ---- */
+.src .srcEmpty{display:none;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:6px;padding:16px 10px;flex:1}
+.src.empty .srcEmpty{display:flex}
+.src.empty .srcbody{display:none}
+.src .srcEmpty .eic{width:40px;height:40px;border-radius:11px;background:var(--surface-3);color:var(--mut-2);display:grid;place-items:center;margin-bottom:2px}
+.src .srcEmpty b{font-size:12.5px;font-weight:600}
+.src .srcEmpty p{font-size:11px;color:var(--mut);max-width:28ch;line-height:1.5}
+.src .srcEmpty .btn{margin-top:4px;height:31px;padding:0 12px;border-radius:9px;border:1px solid var(--line-2);background:var(--surface);color:var(--txt);font-size:12px;font-weight:600;box-shadow:var(--sh-1);cursor:pointer;display:inline-flex;align-items:center}
+.src .srcEmpty .btn:hover{background:var(--surface-3)}
+.src.reading .srch .fic{animation:pulse 1.2s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.45}}
+#s5 .drop .upstatus{margin-inline-start:auto}
+.src .srcfoot > span:first-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:start}
+.src .srcfoot .btn,.src .srcfoot label.btn{flex:0 0 auto;margin-inline-start:auto}
+/* the app's own status line is the source the cards mirror; it is not shown twice */
+#paneUp #pdfStatus{display:none}
 </style>
 </head>
 <body>
@@ -1023,7 +1054,15 @@ button.tab.on{background:var(--surface);color:var(--txt);font-weight:600;box-sha
         <div class="blabel">الملفات</div>
         <section id="s1">
           <div class="src2">
-            <div class="src" id="srcXls">
+            <div class="src empty" id="srcXls">
+              <div class="srcEmpty">
+                <span class="eic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M6 3h8l4 4v14H6z" stroke="currentColor" stroke-width="1.6"/><path d="M14 3v4h4M9 12h6M9 15.5h6" stroke="currentColor" stroke-width="1.6"/></svg></span>
+                <b>اختار ملف الإكسل</b>
+                <p>xlsx أو xlsm — اسحب الملف هنا أو اختاره</p>
+                <button class="btn sm" id="pickEmpty">اختار ملف الإكسل</button>
+              </div>
+              <input type="file" id="file" accept=".xlsx,.xlsm" hidden>
+              <span id="fname" hidden>لسه ما اخترتش ملف</span>
               <div id="drop" class="srcbody">
                 <div class="srch">
                   <span class="fic xls"><svg width="17" height="17" viewBox="0 0 24 24" fill="none"><path d="M6 3h8l4 4v14H6z" stroke="currentColor" stroke-width="1.6"/><path d="M14 3v4h4M9 12h6M9 15.5h6" stroke="currentColor" stroke-width="1.6"/></svg></span>
@@ -1046,11 +1085,16 @@ button.tab.on{background:var(--surface);color:var(--txt);font-weight:600;box-sha
                   <button class="btn sm" id="pick">اختار ملف الإكسل</button>
                 </div>
               </div>
-              <input type="file" id="file" accept=".xlsx,.xlsm" hidden>
-              <span id="fname" hidden>لسه ما اخترتش ملف</span>
             </div>
 
-            <div class="src" id="srcPdf">
+            <div class="src empty" id="srcPdf">
+              <div class="srcEmpty">
+                <span class="eic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M6 3h8l4 4v14H6z" stroke="currentColor" stroke-width="1.6"/><path d="M14 3v4h4" stroke="currentColor" stroke-width="1.6"/><path d="M9.2 12.2c2.6-.4 4.2 3.4 5.6 3.2 1-.2.2-2.6-.9-2.3-1.6.4-1.4 4.2 2 4.6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg></span>
+                <b>اختار كشف PDF</b>
+                <p>كشف جاهز — اختياري، والورقة هتتطبع على شكله</p>
+                <label class="btn sm" for="pdfIn1" id="pdfPickEmpty">اختار كشف</label>
+              </div>
+              <input type="file" id="pdfIn1" accept="application/pdf" class="pdfin">
               <div class="srcbody">
                 <div class="srch">
                   <span class="fic pdf"><svg width="17" height="17" viewBox="0 0 24 24" fill="none"><path d="M6 3h8l4 4v14H6z" stroke="currentColor" stroke-width="1.6"/><path d="M14 3v4h4" stroke="currentColor" stroke-width="1.6"/><path d="M9.2 12.2c2.6-.4 4.2 3.4 5.6 3.2 1-.2.2-2.6-.9-2.3-1.6.4-1.4 4.2 2 4.6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg></span>
@@ -1066,9 +1110,7 @@ button.tab.on{background:var(--surface);color:var(--txt);font-weight:600;box-sha
                 <div class="colchips" id="pdfChips" hidden></div>
                 <div class="srcfoot">
                   <span id="pdfStatus1">الورقة هتتطبع على شكله بالظبط</span>
-                  <input type="file" id="pdfIn1" accept="application/pdf" class="pdfin">
-                  <button class="btn sm ghost" id="pdfSwap" hidden>استبدل</button>
-                  <button class="btn sm" id="pdfRead1">اقرأ الكشف</button>
+                  <label class="btn sm ghost" for="pdfIn1" id="pdfPick1">استبدل</label>
                 </div>
               </div>
             </div>
@@ -1077,7 +1119,6 @@ button.tab.on{background:var(--surface);color:var(--txt);font-weight:600;box-sha
           <div class="srcjoin">
             <span class="arw"><svg width="15" height="15" viewBox="0 0 24 24" fill="none"><path d="M20 12H5m0 0l5-5m-5 5l5 5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
             <span id="joinTxt">الكشف هيتعمل من <b>الشيت</b> نفسه: نفس الأعمدة والعناوين، والدرجات بخط اليد.</span>
-            <span class="who" id="joinWho"><button class="on" data-src="xls">الشيت</button><button data-src="pdf">PDF</button></span>
           </div>
         </section>
       </div>
@@ -5606,7 +5647,7 @@ HW.download = function (blob, filename) {
   document.querySelectorAll('#joinWho button').forEach(function (b) {
     b.addEventListener('click', function () { joinPick(b.getAttribute('data-src')); });
   });
-  if ($('pdfSwap')) $('pdfSwap').addEventListener('click', function () { if ($('pdfIn1')) $('pdfIn1').click(); });
+  if ($('pickEmpty')) $('pickEmpty').addEventListener('click', function () { if ($('file')) $('file').click(); });
 
   /* step 1's card and step 4's upload tab are one control: the file chosen here is
      handed to the app's own input, so its own reader, mapping and print see it */
@@ -5621,12 +5662,23 @@ HW.download = function (blob, filename) {
       return true;
     } catch (e) { return false; }
   }
-  if ($('pdfIn1')) $('pdfIn1').addEventListener('change', function () { handPdfOver(); setTimeout(refreshSrc, 60); });
-  if ($('pdfRead1')) $('pdfRead1').addEventListener('click', function () {
-    handPdfOver();
+  if ($('pdfIn1')) $('pdfIn1').addEventListener('change', function () { handPdfOver(); syncPdfNames(); setTimeout(refreshSrc, 60); });
+  /* the statement is read on the file being chosen, like the sheet: no second button.
+     The app's own reader is the one that runs; its status line is the state we show. */
+  var reading = function (on) {
+    var a = $('pdfStatus1');
+    if (a && on) a.textContent = 'جاري قراءة الكشف…';
+    var b = $('upStatus');
+    if (b && on) b.textContent = 'جاري قراءة الكشف…';
+    var c = $('srcPdf');
+    if (c) c.classList.toggle('reading', !!on);
+  };
+  var appPdfIn = document.querySelector('#paneUp #pdfIn');
+  if (appPdfIn) appPdfIn.addEventListener('change', function () {
+    if (!(appPdfIn.files && appPdfIn.files.length)) return;
+    reading(true);
     var b = document.querySelector('#paneUp #pdfRead');
     if (b) b.click();
-    setTimeout(function () { refreshSrc(); if (window.__v3renderCols) window.__v3renderCols(); }, 1200);
   });
 
   /* ---- step 3: the ink strip, the three tiles, the preset fonts ---- */
@@ -6012,6 +6064,18 @@ HW.download = function (blob, filename) {
   }
   var colsBox = $('cols');
   if (colsBox) new MutationObserver(function () { renderColCards(); }).observe(colsBox, { childList: true });
+  /* the app says how the read went; both cards show that line */
+  var appPdfStatus = $('pdfStatus');
+  if (appPdfStatus) new MutationObserver(function () {
+    var t = appPdfStatus.textContent || '';
+    if (!t) return;
+    if ($('pdfStatus1')) $('pdfStatus1').textContent = t;
+    if ($('upStatus')) $('upStatus').textContent = t;
+    var c = $('srcPdf');
+    if (c) c.classList.remove('reading');
+    setTimeout(function () { refreshSrc(); if (window.__v3renderCols) window.__v3renderCols(); }, 200);
+  }).observe(appPdfStatus, { childList: true, characterData: true, subtree: true });
+
   /* a statement read rewrites the mapping screen: the cards' targets follow it */
   var mapBox = $('pdfMap');
   if (mapBox) new MutationObserver(function () { setTimeout(function () { renderColCards(true); }, 50); }).observe(mapBox, { childList: true });
@@ -6046,6 +6110,17 @@ HW.download = function (blob, filename) {
   var I_FILE = '<path d="M6 3h8l4 4v14H6z" stroke="currentColor" stroke-width="1.5"/><path d="M14 3v4h4" stroke="currentColor" stroke-width="1.5"/><path d="M9 13h1.5M9 16h4" stroke="currentColor" stroke-width="1.5"/>';
   var I_UP = '<path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M4 16v3.5h16V16" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>';
   var I_PDF = '<path d="M6 3h8l4 4v14H6z" stroke="currentColor" stroke-width="1.6"/><path d="M14 3v4h4" stroke="currentColor" stroke-width="1.6"/><path d="M9.2 12.2c2.6-.4 4.2 3.4 5.6 3.2 1-.2.2-2.6-.9-2.3-1.6.4-1.4 4.2 2 4.6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>';
+
+  /* the native file input never shows: the page says which file was chosen */
+  function syncPdfNames() {
+    [['pdfIn', 'pdfChosenUp']].forEach(function (pair) {
+      var inp = $(pair[0]), out = $(pair[1]);
+      if (!out) return;
+      var f = inp && inp.files && inp.files[0];
+      out.textContent = f ? f.name : '';
+      out.hidden = !f;
+    });
+  }
 
   function sheetBase() {
     var sel = $('sheetSel');
@@ -6159,8 +6234,14 @@ HW.download = function (blob, filename) {
           var lbl = document.createElement('label');
           lbl.className = 'btn sm ghost';
           lbl.setAttribute('for', 'pdfIn');
+          lbl.id = 'pdfPickUp';
           lbl.textContent = 'اختار كشف';
           dz.appendChild(lbl);
+          var nm = document.createElement('span');
+          nm.className = 'fname';
+          nm.id = 'pdfChosenUp';
+          nm.hidden = true;
+          dz.appendChild(nm);
           /* the box says «اسحب», so it takes a drop: the file goes into the app's own
              input and the app's own reader runs, nothing else */
           ['dragenter', 'dragover'].forEach(function (ev) {
@@ -6173,10 +6254,13 @@ HW.download = function (blob, filename) {
             var fs = e.dataTransfer && e.dataTransfer.files;
             if (!fs || !fs.length) return;
             try { pin.files = fs; pin.dispatchEvent(new Event('change', { bubbles: true })); } catch (err) {}
-            if (prd) prd.click();
           });
         }
-        if (prd) { prd.className = 'btn sm'; prd.textContent = 'اقرأ الكشف'; $('dropBtn').appendChild(prd); }
+        if (prd) { prd.style.display = 'none'; $('dropBtn').appendChild(prd); }
+        var upst = document.createElement('span');
+        upst.className = 'fname upstatus';
+        upst.id = 'upStatus';
+        if ($('dropBtn') && $('dropBtn').parentNode) $('dropBtn').parentNode.appendChild(upst);
         if (upRow && !upRow.children.length) upRow.remove();
         /* the mapping lives in step 2 now; the app keeps its table, just not on screen */
         var pm = $('pdfMap');
@@ -6187,6 +6271,7 @@ HW.download = function (blob, filename) {
 
     /* live bits: the file name, the page count, the ready badge */
     var fcName = $('fcName'), fcMeta = $('fcMeta'), fcBadge = $('fcBadge'), dl = $('dl');
+    syncPdfNames();
     if (fcName) fcName.textContent = sheetBase() + ' — كشف بخط اليد.pdf';
     var pagesN = document.querySelectorAll('#pages .page, #pages > div').length;
     var dpiEl = $('dpi');
@@ -6339,9 +6424,9 @@ HW.download = function (blob, filename) {
     if (e.target && e.target.id === 'file') schedule();
   }, true);
 
-  inkStrip(); renderFonts(); syncTiles(); decorateCrops(); renderColCards(); renderExport(); renderPane();
+  inkStrip(); renderFonts(); syncTiles(); decorateCrops(); renderColCards(); renderExport(); renderPane(); syncPdfNames();
   refreshHeader(); refreshSrc();
-  setTimeout(function () { inkStrip(); renderFonts(); syncTiles(); decorateCrops(); renderColCards(); renderExport(); renderPane(); refreshHeader(); refreshSrc(); }, 400);
+  setTimeout(function () { inkStrip(); renderFonts(); syncTiles(); decorateCrops(); renderColCards(); renderExport(); renderPane(); syncPdfNames(); refreshHeader(); refreshSrc(); }, 400);
   window.__v3renderExport = renderExport;
   window.__v3renderPane = renderPane;
 })();
