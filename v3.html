@@ -1050,27 +1050,6 @@ label[for="pdfIn1"]:hover,label[for="pdfIn"]:hover{background:var(--surface-3)}
 .eh{display:flex;gap:6px;align-items:flex-start;font-size:11.5px;line-height:1.55;color:var(--mut)}
 .eh::before{content:'';flex:0 0 auto;width:5px;height:5px;border-radius:50%;background:var(--ink);opacity:.5;margin-top:6px}
 .eh[hidden]{display:none}
-
-/* ---------- the left pane: the pages, the sheet, and Auto Update ---------- */
-.paperpane .pstage{position:relative}
-
-.pview{display:inline-flex;gap:3px;padding:3px;border:1px solid var(--line);border-radius:9px;background:var(--surface-3);margin-inline-start:auto}
-.pv{height:24px;padding:0 10px;border:0;border-radius:7px;background:transparent;color:var(--mut);font:inherit;font-size:11.5px;font-weight:600;cursor:pointer;box-shadow:none}
-.pv:hover{color:var(--txt)}
-.pv.on{background:var(--surface);color:var(--txt);box-shadow:var(--sh-1)}
-.pv[hidden]{display:none}
-.pvauto{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--mut);cursor:pointer;white-space:nowrap;margin-inline-start:8px}
-.pvauto input{margin:0;accent-color:var(--ink)}
-
-#sheetView{position:absolute;inset:0;z-index:2;overflow:auto;background:var(--surface);border-radius:10px;text-align:start;padding:0}
-#sheetView[hidden]{display:none}
-#sheetView table{border-collapse:separate;border-spacing:0;font-size:11px;background:#fff;width:max-content;min-width:100%}
-#sheetView th,#sheetView td{border-inline-end:1px solid var(--line);border-block-end:1px solid var(--line);padding:3px 8px;white-space:nowrap;text-align:center;color:var(--txt);font-variant-numeric:tabular-nums}
-#sheetView thead th{position:sticky;top:0;background:var(--surface-3);z-index:3;font-weight:600;color:var(--mut);font-size:10.5px}
-#sheetView tbody th,#sheetView thead th.rn{position:sticky;inset-inline-start:0;background:var(--surface-3);z-index:2;font-weight:600;color:var(--mut);font-size:10.5px}
-#sheetView thead th.rn{z-index:4}
-#sheetView td.ink{background:#F3F7FF}
-#sheetView thead th.ink{background:#E4ECFF;color:var(--ink)}
 </style>
 </head>
 <body>
@@ -1474,22 +1453,10 @@ label[for="pdfIn1"]:hover,label[for="pdfIn"]:hover{background:var(--surface-3)}
   <aside class="paperpane" id="paperpane">
     <div class="ph">
       <div class="ph-t"><b>الورقة</b><span id="paperSub">مفيش شيت لسه</span></div>
-<!--ITEM14-->
-      <div class="pview" id="pview" role="tablist" aria-label="الورقة">
-        <button type="button" class="pv on" data-pv="pdf" role="tab" aria-selected="true">الصفحات</button>
-        <button type="button" class="pv" data-pv="sheet" role="tab" aria-selected="false">الشيت</button>
-      </div>
-<!--/ITEM14-->
-<!--ITEM15-->
-      <label class="pvauto" title="حدّث المعاينة لوحدها مع كل خطوة"><input type="checkbox" id="autoUpd"> تحديث تلقائي</label>
-<!--/ITEM15-->
       <div class="ptabs" id="ptabs"></div>
       <div class="pzoom"><button id="zout" title="أصغر">−</button><span id="zlab">١٠٠٪</span><button id="zin" title="أكبر">+</button></div>
     </div>
     <div class="pstage" id="pstage">
-<!--ITEM14-->
-      <div class="sv" id="sheetView" hidden><div class="svwrap" id="svwrap"></div></div>
-<!--/ITEM14-->
       <div class="paper ph0" id="paperPlaceholder"><span>الصفحة هتظهر هنا بعد «معاينة الملف»</span></div>
     </div>
     <div class="pfoot2">
@@ -6729,165 +6696,6 @@ HW.download = function (blob, filename) {
     $('setStatLoad').textContent = setStat.textContent;
   }).observe(setStat, { childList: true, characterData: true, subtree: true });
 
-})();
-
-</script>
-<script>
-/* ---------- the left pane: pages or the sheet, and Auto Update ---------- */
-(function () {
-  function $(id) { return document.getElementById(id); }
-  function app() { return (window.__hw && window.__hw.state) || {}; }
-  function pageCount() { return document.querySelectorAll('#pages .pg').length; }
-  function hasSheet() { var s = app(); return !!(s.model && s.book && window.HW); }
-  var view = 'pdf', builtKey = '';
-
-  function colName(i) {
-    var s = '', n = i + 1;
-    while (n > 0) { var m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); }
-    return s;
-  }
-  function esc(t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
-
-  /* the table comes from the app's own model: no second parser */
-  function buildSheet() {
-    var s = app();
-    if (!hasSheet()) return false;
-    var m = s.model, st = s.book.styles;
-    var numEl = $('numerals');
-    var mode = (numEl && numEl.value === 'auto') ? (s.detected || 'latin') : ((numEl && numEl.value) || 'arabic');
-    var ticked = {};
-    Array.prototype.slice.call(document.querySelectorAll('#cols input[type=checkbox]:checked')).forEach(function (cb) { ticked[cb.value] = 1; });
-    var key = [m.maxR, m.maxC, Object.keys(m.cells).length, mode, Object.keys(ticked).join(',')].join('|');
-    if (key === builtKey) return true;
-    var maxR = Math.min(m.maxR || 0, 300), maxC = Math.min(m.maxC || 0, 60);
-    var grid = {};
-    Object.keys(m.cells).forEach(function (k) {
-      var c = m.cells[k];
-      if (!c || c.r > maxR || c.c > maxC) return;
-      var t = '';
-      try { t = window.HW.cellText(m, st, c, mode) || ''; } catch (e) { t = ''; }
-      if (t) grid[c.r + ':' + c.c] = t;
-    });
-    var h = ['<table><thead><tr><th class="rn"></th>'];
-    for (var c = 0; c <= maxC; c++) h.push('<th' + (ticked[c] ? ' class="ink"' : '') + '>' + colName(c) + '</th>');
-    h.push('</tr></thead><tbody>');
-    for (var r = 0; r <= maxR; r++) {
-      h.push('<tr><th class="rn">' + (r + 1) + '</th>');
-      for (var c2 = 0; c2 <= maxC; c2++) {
-        var t2 = grid[r + ':' + c2];
-        h.push('<td' + (ticked[c2] ? ' class="ink"' : '') + '>' + (t2 ? esc(t2) : '') + '</td>');
-      }
-      h.push('</tr>');
-    }
-    h.push('</tbody></table>');
-    var w = $('svwrap');
-    if (w) w.innerHTML = h.join('');
-    builtKey = key;
-    return true;
-  }
-
-  function syncTabs() {
-    var pdfBtn = document.querySelector('#pview .pv[data-pv="pdf"]');
-    if (pdfBtn) pdfBtn.hidden = !pageCount();
-    var sheetBtn = document.querySelector('#pview .pv[data-pv="sheet"]');
-    if (sheetBtn) sheetBtn.hidden = !hasSheet();
-  }
-  function show(which) {
-    if (which === 'sheet' && !hasSheet()) which = 'pdf';
-    if (which === 'pdf' && !pageCount() && hasSheet()) which = 'sheet';
-    view = which;
-    var isSheet = which === 'sheet';
-    if (isSheet) buildSheet();
-    if ($('sheetView')) $('sheetView').hidden = !isSheet;
-    if ($('panePages')) $('panePages').style.display = isSheet ? 'none' : '';
-    if ($('pages')) $('pages').style.display = isSheet ? 'none' : '';
-    if ($('paperPlaceholder')) $('paperPlaceholder').style.display = (isSheet || pageCount()) ? 'none' : '';
-    Array.prototype.slice.call(document.querySelectorAll('#pview .pv')).forEach(function (b) {
-      var on = b.getAttribute('data-pv') === which;
-      b.classList.toggle('on', on);
-      b.setAttribute('aria-selected', on ? 'true' : 'false');
-    });
-    syncTabs();
-  }
-  function desired() {
-    if (pageCount()) return 'pdf';
-    if (hasSheet()) return 'sheet';
-    return null;
-  }
-  window.__v3showPane = show;
-
-  var pview = $('pview');
-  if (pview) pview.addEventListener('click', function (e) {
-    var b = e.target.closest ? e.target.closest('.pv') : null;
-    if (!b || b.hidden) return;
-    show(b.getAttribute('data-pv'));
-  });
-
-
-  /* 3: Auto Update repaints the pane whenever a step is completed */
-  var auto = $('autoUpd');
-  function isAuto() { return !!(auto && auto.checked); }
-  function firePreview() {
-    var b = $('preview');
-    if (b && !b.disabled) b.click();
-  }
-  var pending = null;
-  function later(fn, ms) { clearTimeout(pending); pending = setTimeout(fn, ms || 500); }
-  function repaint(force) {
-    if (!force && !isAuto()) { syncTabs(); return; }
-    var d = desired();
-    if (d) show(d);
-  }
-  window.__v3repaint = repaint;
-
-  /* a new sheet, a new statement, a column ticked, a font picked */
-  document.addEventListener('change', function (e) {
-    var t = e.target;
-    if (!t) return;
-    if (t.id === 'file') { later(function () { buildSheet(); repaint(true); }, 1200); }
-    else if (t.id === 'pdfIn') { later(function () { repaint(true); }, 1500); }
-    else if (t.id === 'styleSel' || t.id === 'numerals' || (t.type === 'checkbox' && t.closest && t.closest('#cols'))) {
-      if (!isAuto()) return;
-      later(function () { firePreview(); later(function () { buildSheet(); repaint(true); }, 1200); }, 300);
-    }
-  }, true);
-  document.addEventListener('click', function (e) {
-    var t = e.target;
-    if (!t) return;
-    if (t.id === 'preview' || (t.closest && t.closest('#panePreview'))) later(function () { repaint(true); }, 1500);
-  }, true);
-  var go = window.__v3 && window.__v3.go;
-  if (go) window.__v3.go = function (n) {
-    go(n);
-    later(function () { syncTabs(); repaint(true); }, 300);
-  };
-
-
-
-  /* 1: the page tabs are out of the way. The zoom and the counts stay: he
-     answered that only the tabs go */
-  Array.prototype.slice.call(document.querySelectorAll('.paperpane .ptabs')).forEach(function (el) { el.style.display = 'none'; });
-
-
-  /* a sheet is chosen: the pane shows the sheet, the way it does today */
-  document.addEventListener('change', function (e) {
-    if (!e.target || e.target.id !== 'file') return;
-    setTimeout(function () { if (hasSheet()) { buildSheet(); show('sheet'); } }, 1500);
-  }, true);
-
-  /* a page appears: the pane shows the pdf; pages go: back to the sheet */
-  var lastPages = -1;
-  function tick() {
-    var k = pageCount();
-    if (k === lastPages) { syncTabs(); return; }
-    lastPages = k;
-    if (k > 0) show('pdf');
-    else if (hasSheet()) show('sheet');
-    else syncTabs();
-  }
-  setInterval(tick, 700);
-  tick();
-  window.__v3paneRefresh = function () { lastPages = -1; tick(); };
 })();
 
 </script>
