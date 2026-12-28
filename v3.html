@@ -1390,8 +1390,11 @@ label[for="pdfIn1"]:hover,label[for="pdfIn"]:hover{background:var(--surface-3)}
 <div id="hLoad" hidden>
   <p class="hint">اختار ملف مجموعة كان اتحفظ من «حفظ مجموعة الحروف» (JSON).</p>
   <div class="hrow">
-    <label class="btn sm" for="loadSet">اختار ملف المجموعة</label>
     <input type="file" id="loadSet" accept=".json" hidden>
+
+    <button type="button" class="btn sm" id="editSet" disabled>عدّل المجموعة المحمّلة</button>
+
+
     <span class="muted" id="setStatLoad"></span>
   </div>
 </div>
@@ -1474,22 +1477,22 @@ label[for="pdfIn1"]:hover,label[for="pdfIn"]:hover{background:var(--surface-3)}
   <aside class="paperpane" id="paperpane">
     <div class="ph">
       <div class="ph-t"><b>الورقة</b><span id="paperSub">مفيش شيت لسه</span></div>
-<!--ITEM14-->
+
       <div class="pview" id="pview" role="tablist" aria-label="الورقة">
         <button type="button" class="pv on" data-pv="pdf" role="tab" aria-selected="true">الصفحات</button>
         <button type="button" class="pv" data-pv="sheet" role="tab" aria-selected="false">الشيت</button>
       </div>
-<!--/ITEM14-->
-<!--ITEM15-->
+
+
       <label class="pvauto" title="حدّث المعاينة لوحدها مع كل خطوة"><input type="checkbox" id="autoUpd"> تحديث تلقائي</label>
-<!--/ITEM15-->
+
       <div class="ptabs" id="ptabs"></div>
       <div class="pzoom"><button id="zout" title="أصغر">−</button><span id="zlab">١٠٠٪</span><button id="zin" title="أكبر">+</button></div>
     </div>
     <div class="pstage" id="pstage">
-<!--ITEM14-->
+
       <div class="sv" id="sheetView" hidden><div class="svwrap" id="svwrap"></div></div>
-<!--/ITEM14-->
+
       <div class="paper ph0" id="paperPlaceholder"><span>الصفحة هتظهر هنا بعد «معاينة الملف»</span></div>
     </div>
     <div class="pfoot2">
@@ -6728,6 +6731,46 @@ HW.download = function (blob, filename) {
   if (setStat && $('setStatLoad')) new MutationObserver(function () {
     $('setStatLoad').textContent = setStat.textContent;
   }).observe(setStat, { childList: true, characterData: true, subtree: true });
+
+
+
+  /* 17: «تحميل مجموعة محفوظة» already opens the picker, so the button under it
+     edits the set that is loaded instead: the same crops grid, on the set's own
+     glyphs, with the labels as they were. Use and save then do their usual job. */
+  function setToCrops(set) {
+    var out = [];
+    Object.keys(set || {}).forEach(function (k) {
+      if (k.indexOf('__') === 0) return;
+      (set[k] || []).forEach(function (g) {
+        if (!g || !g.dataURL) return;
+        out.push({ dataURL: g.dataURL, w: g.w, h: g.h, yOff: g.yOff || 0, scale: g.scale || 1, label: k, guess: k, conf: 1, outlier: false });
+      });
+    });
+    return out;
+  }
+  var editBtn = $('editSet');
+  function syncEdit() {
+    var s = appState();
+    if (editBtn) editBtn.disabled = !(s && s.glyphSet);
+  }
+  if (editBtn) editBtn.addEventListener('click', function () {
+    var s = appState();
+    if (!s || !s.glyphSet) return;
+    var crops = setToCrops(s.glyphSet);
+    if (!crops.length) return;
+    s.sampleCrops = crops;
+    var sortEl = $('cropSort');
+    if (sortEl) sortEl.dispatchEvent(new Event('change', { bubbles: true }));
+    if (window.__v3syncEmpty) window.__v3syncEmpty();
+    var g = $('crops');
+    if (g) g.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
+  var setStatEl = $('setStat');
+  if (setStatEl) new MutationObserver(syncEdit).observe(setStatEl, { childList: true, characterData: true, subtree: true });
+  document.addEventListener('change', function (e) {
+    if (e.target && e.target.id === 'loadSet') setTimeout(syncEdit, 400);
+  }, true);
+  syncEdit();
 
 })();
 
