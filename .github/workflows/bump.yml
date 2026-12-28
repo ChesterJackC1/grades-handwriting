@@ -1,0 +1,116 @@
+name: bump
+
+# Issue #87: the version bumps itself.
+#
+# It is written on the pull request's own branch, before the merge, so the merge
+# to main already carries the new VERSION and chip. Nothing pushes to main, which
+# is why this works with main's protection left exactly as it is.
+#
+# The rules are the ones the pull request check used: feat: minor, fix: patch,
+# breaking major, version:* labels override, [skip version] drops it. The bump
+# lands as its own commit, VERSION and the index.html chip together, and that
+# commit carries [skip version], which is what stops it running again.
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: read
+  actions: write
+
+concurrency:
+  group: bump-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    name: bump
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref }}
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Write the bump
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          REF: ${{ github.event.pull_request.head.ref }}
+          FORCE: derive
+        run: |
+          set -euo pipefail
+          node - <<'JS'
+          const { execFileSync } = require('child_process');
+          const fs = require('fs');
+          const repo = process.env.REPO, ref = process.env.REF;
+          const gh = (...a) => execFileSync('gh', a, { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+          const git = (...a) => execFileSync('git', a, { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+          const rank = { none: 0, patch: 1, minor: 2, major: 3 };
+          const CHIP = /color:#8d9ab8">v(\d+\.\d+\.\d+)</;
+
+          const head = git('log', '-1', '--pretty=%B').trim();
+          if (head.includes('[skip version]')) { console.log('the head commit is a version commit: nothing to do'); process.exit(0); }
+
+          const current = fs.existsSync('VERSION') ? fs.readFileSync('VERSION', 'utf8').trim() : '';
+          if (!/^\d+\.\d+\.\d+$/.test(current)) { console.log('no VERSION on ' + ref + ': nothing to bump'); process.exit(0); }
+
+          let title = '', messages = [];
+          const pr = JSON.parse(gh('api', 'repos/' + repo + '/pulls/' + process.env.PR));
+          title = pr.title || '';
+          messages = JSON.parse(gh('api', 'repos/' + repo + '/pulls/' + process.env.PR + '/commits', '--paginate')).map((c) => c.commit.message);
+          for (const label of (pr.labels || []).map((l) => l.name.toLowerCase())) {
+            for (const name of ['version:major', 'version:minor', 'version:patch']) {
+              if (label === name) process.env.FORCE = name.replace('version:', '');
+            }
+            if (['major', 'minor', 'patch'].includes(label) && process.env.FORCE === 'derive') process.env.FORCE = label;
+          }
+
+          const forced = (process.env.FORCE || 'derive').trim();
+          let bump = 'none';
+          for (const message of [title].concat(messages)) {
+            if (!message || message.includes('[skip version]')) continue;
+            const lines = message.split('\n'), subject = lines[0], body = lines.slice(1).join('\n');
+            let b = 'none';
+            if (/^[a-z]+(\([^)]*\))?!:/.test(subject) || /(^|\n)BREAKING[ -]CHANGE:/.test(body)) b = 'major';
+            else if (/^feat(\([^)]*\))?:/.test(subject)) b = 'minor';
+            else if (/^fix(\([^)]*\))?:/.test(subject)) b = 'patch';
+            if (rank[b] > rank[bump]) bump = b;
+          }
+          if (forced !== 'derive') bump = forced;
+          if (bump === 'none') { console.log('no fix, feat or breaking change here: no bump'); process.exit(0); }
+
+          const [maj, min, pat] = current.split('.').map(Number);
+          const next = bump === 'major' ? (maj + 1) + '.0.0' : bump === 'minor' ? maj + '.' + (min + 1) + '.0' : maj + '.' + min + '.' + (pat + 1);
+
+          const html = fs.readFileSync('index.html', 'utf8');
+          const nextHtml = html.replace(/(color:#8d9ab8">v)\d+\.\d+\.\d+(<)/, '$1' + next + '$2');
+          if (nextHtml === html) { console.log('the chip was not found in index.html'); process.exit(1); }
+
+          fs.writeFileSync('VERSION', next + '\n');
+          fs.writeFileSync('index.html', nextHtml);
+          fs.writeFileSync('/tmp/bump.txt', next + ' ' + bump + '\n');
+          console.log('bumping ' + current + ' -> ' + next + ' (' + bump + ')');
+          JS
+          if [ ! -f /tmp/bump.txt ]; then echo "no bump written"; exit 0; fi
+          read -r NEXT KIND < /tmp/bump.txt || true
+          [ -n "${NEXT:-}" ] || { echo "no version read"; exit 1; }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add VERSION index.html
+          git commit -m "chore: version $NEXT ($KIND) [skip version]"
+          git push origin HEAD:"$REF"
+          echo "committed v$NEXT to $REF"
+          # a push made with GITHUB_TOKEN does not start the ci run itself, so ask for it
+          # on the new head, or the required page check has nothing to report on
+          gh workflow run ci.yml --ref "$REF" || echo "could not dispatch ci; the check needs a re-run by hand"
