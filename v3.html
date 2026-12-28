@@ -1055,6 +1055,11 @@ label[for="pdfIn1"]:hover,label[for="pdfIn"]:hover{background:var(--surface-3)}
 
 
 
+#paperpane .pvauto{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--mut);cursor:pointer;white-space:nowrap;margin-inline-start:8px}
+#paperpane .pvauto input{margin:0;accent-color:var(--ink)}
+
+
+
 </style>
 </head>
 <body>
@@ -6628,6 +6633,55 @@ HW.download = function (blob, filename) {
   Array.prototype.slice.call(document.querySelectorAll('#paperpane .ptabs')).forEach(function (el) {
     el.style.display = 'none';
   });
+
+
+  /* 26: «تحديث تلقائي», on by default. With it on, the pane repaints itself: the
+     sheet when the workbook is loaded, the template when the template is loaded
+     (and the template wins while it is there), and the app's own preview runs
+     when a column is ticked or a font is picked. A debounce keeps a run of ticks
+     from thrashing. With it off nothing repaints on its own. */
+  (function autoUpdate() {
+    var head = $('paperpane') ? $('paperpane').querySelector('.ph') : null;
+    if (!head) return;
+    var lab = document.createElement('label');
+    lab.className = 'pvauto';
+    lab.id = 'autoLab';
+    lab.title = 'حدّث المعاينة لوحدها مع كل خطوة';
+    lab.innerHTML = '<input type="checkbox" id="autoUpd" checked> تحديث تلقائي';
+    head.appendChild(lab);
+    var box = $('autoUpd');
+    function on() { return !!(box && box.checked); }
+    function paint(which) { if (window.__v3PaneShow) window.__v3PaneShow(which); }
+    function fire() { var b = $('preview'); if (b && !b.disabled) b.click(); }
+    var timer = null;
+    function later(fn, ms) {
+      clearTimeout(timer);
+      timer = setTimeout(fn, ms || 600);
+    }
+    function repaintPages() {
+      fire();
+      setTimeout(function () { paint('pdf'); }, 1600);
+    }
+    document.addEventListener('change', function (e) {
+      var el = e.target;
+      if (!el || !on()) return;
+      if (el.id === 'file') { later(function () { repaintPages(); }, 900); return; }
+      if (el.id === 'pdfIn') { later(function () { paint('tpl'); }, 900); return; }
+      if (el.id === 'styleSel' || el.id === 'numerals') { later(function () { repaintPages(); }, 400); return; }
+      if (el.type === 'checkbox' && el.closest && el.closest('#cols')) { later(function () { repaintPages(); }, 400); return; }
+    }, true);
+    /* a template that is loaded wins while it is there */
+    if (window.__v3PaneShow) {
+      var base = window.__v3PaneShow;
+      window.__v3PaneShow = function (which) {
+        if (which === 'pdf' && on()) {
+          var tp = $('pdfPages');
+          if (tp && tp.children.length) which = 'tpl';
+        }
+        return base(which);
+      };
+    }
+  })();
 
   window.__v3.refreshHeader = refreshHeader;
 
