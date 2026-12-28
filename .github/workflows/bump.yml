@@ -99,11 +99,12 @@ jobs:
 
           fs.writeFileSync('VERSION', next + '\n');
           fs.writeFileSync('index.html', nextHtml);
-          fs.writeFileSync('/tmp/bump.txt', next + ' ' + bump);
+          fs.writeFileSync('/tmp/bump.txt', next + ' ' + bump + '\n');
           console.log('bumping ' + current + ' -> ' + next + ' (' + bump + ')');
           JS
           if [ ! -f /tmp/bump.txt ]; then echo "no bump written"; exit 0; fi
-          read -r NEXT KIND < /tmp/bump.txt
+          read -r NEXT KIND < /tmp/bump.txt || true
+          [ -n "${NEXT:-}" ] || { echo "no version read"; exit 1; }
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add VERSION index.html
