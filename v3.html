@@ -6311,6 +6311,10 @@ HW.download = function (blob, filename) {
         var b = $(id);
         if (!b) return;
 
+        /* 11: printing from the page is gone. The app's own button stays in the
+           page because its own code holds it, but nothing shows it any more. */
+        if (id === 'genPrint') { b.hidden = true; b.style.display = 'none'; return; }
+
         b.classList.remove('small', 'ghost');
         b.className = 'btn';
         if (id === 'preview') { b.textContent = 'معاينة الملف'; b.classList.add('primary'); }
@@ -6332,6 +6336,11 @@ HW.download = function (blob, filename) {
 
 
 
+
+      /* the app's own print button, wherever the card ended up */
+      if ($('genPrint')) { $('genPrint').hidden = true; $('genPrint').style.display = 'none'; }
+      /* the same button in the paper pane, and there is none in the mobile bar */
+      if ($('panePrint')) { $('panePrint').hidden = true; $('panePrint').style.display = 'none'; }
 
 
 
