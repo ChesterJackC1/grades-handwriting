@@ -1042,6 +1042,8 @@ label[for="pdfIn1"]:hover,label[for="pdfIn"]:hover{background:var(--surface-3)}
 #paneHand.empty #cropWarn{display:none}
 #paneHand.empty .note{display:none}
 #paneHand:not(.empty) #hempty{display:none}
+
+
 </style>
 </head>
 <body>
@@ -1445,10 +1447,13 @@ label[for="pdfIn1"]:hover,label[for="pdfIn"]:hover{background:var(--surface-3)}
   <aside class="paperpane" id="paperpane">
     <div class="ph">
       <div class="ph-t"><b>الورقة</b><span id="paperSub">مفيش شيت لسه</span></div>
+
+
       <div class="ptabs" id="ptabs"></div>
       <div class="pzoom"><button id="zout" title="أصغر">−</button><span id="zlab">١٠٠٪</span><button id="zin" title="أكبر">+</button></div>
     </div>
     <div class="pstage" id="pstage">
+
       <div class="paper ph0" id="paperPlaceholder"><span>الصفحة هتظهر هنا بعد «معاينة الملف»</span></div>
     </div>
     <div class="pfoot2">
@@ -6236,6 +6241,8 @@ HW.download = function (blob, filename) {
     return t || 'كشف';
   }
 
+
+
   var expBuilt = false;
   function renderExport() {
     var s5 = $('s5');
@@ -6283,6 +6290,7 @@ HW.download = function (blob, filename) {
       var psBlock = grid4 && grid4.closest('.block');
       var psToMove = (psBlock && psBlock.parentNode !== paneGen) ? psBlock : null;
 
+
       /* the file card, and the app's own buttons inside it */
       // var fcard = document.createElement('div');
       // fcard.className = 'block';
@@ -6297,9 +6305,17 @@ HW.download = function (blob, filename) {
       if (psToMove) paneGen.appendChild(psToMove);
       // paneGen.appendChild(fcard);
       var row = $('fcRow');
+
+      /* 21: his #101 took the file card out, so there is no #fcRow to move the
+         app's buttons into. Skip the move rather than append into nothing, and
+         keep the buttons in the page, hidden, so #preview still exists for the
+         pane's «معاينة الملف» to click. */
+      if (row) {
+
       ['preview', 'dl', 'genPrint', 'reshuffle'].forEach(function (id) {
         var b = $(id);
         if (!b) return;
+
         b.classList.remove('small', 'ghost');
         b.className = 'btn';
         if (id === 'preview') { b.textContent = 'معاينة الملف'; b.classList.add('primary'); }
@@ -6309,14 +6325,25 @@ HW.download = function (blob, filename) {
         row.appendChild(b);
       });
 
-      /* the app's old button row and the loose status line have no place in the card */
-      var oldRow = paneGen.querySelector('.row');
-      if (oldRow && !oldRow.querySelector('button')) oldRow.remove();
-      else if (oldRow && oldRow !== tabs) {
-        var keep = oldRow.querySelectorAll('input, span, div');
-        Array.prototype.forEach.call(keep, function (n) { if (!n.closest('#fcRow')) oldRow.remove(); });
-        if (!oldRow.children.length) oldRow.remove();
+      } else {
+        var appRow21 = paneGen.querySelector('.row');
+        if (appRow21) appRow21.style.display = 'none';
       }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
       /* the upload tab: the mockup's drop box around the app's own file input */
       if (paneUp) {
@@ -6369,6 +6396,7 @@ HW.download = function (blob, filename) {
         var pm = $('pdfMap');
         if (pm) pm.style.display = 'none';
       }
+
       expBuilt = true;
     }
 
@@ -6480,6 +6508,7 @@ HW.download = function (blob, filename) {
       if (dpiEl) bits.push(dpiEl.value + ' dpi');
       sub.textContent = arDigits(bits.join(' · '));
     }
+
   }
   function syncPaneBtns() {
     var dl = $('dl'), rs = $('reshuffle'), pr = $('preview');
@@ -6498,6 +6527,20 @@ HW.download = function (blob, filename) {
         : 'الورقة اللي في الجنب هي نفسها اللي هتتحمل — اعمل «معاينة الملف» الأول.';
     }
   }
+
+
+
+  /* 20: no print button anywhere in step 4, whatever the page is showing.
+     The export card hides its own copy when it builds; this hides the pane's
+     copy at boot, so a blank page does not show «اطبع» either. */
+  (function hidePrintAtBoot() {
+    ['panePrint', 'genPrint'].forEach(function (id) {
+      var b = $(id);
+      if (!b) return;
+      b.hidden = true;
+      b.style.display = 'none';
+    });
+  })();
 
   window.__v3.refreshHeader = refreshHeader;
 
@@ -6663,7 +6706,12 @@ HW.download = function (blob, filename) {
     $('setStatLoad').textContent = setStat.textContent;
   }).observe(setStat, { childList: true, characterData: true, subtree: true });
 
+
+
 })();
+
+</script>
+<script>
 
 </script>
 </body>
