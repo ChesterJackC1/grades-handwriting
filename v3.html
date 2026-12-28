@@ -997,6 +997,35 @@ label[for="pdfIn1"]:hover,label[for="pdfIn"]:hover{background:var(--surface-3)}
 .ikt .swpick{flex:0 0 auto;width:var(--swd);height:var(--swd);min-width:var(--swd);min-height:var(--swd);aspect-ratio:1/1;box-sizing:border-box;padding:0;margin:0;border-radius:50%;appearance:none}
 .ikt .swpick i{inset:4px;border-radius:50%}
 .ikt .swpick input{inset:0;width:100%;height:100%;border:0;padding:0;margin:0}
+
+/* ---------- step 3, the handwriting pane ---------- */
+
+/* the picker is a button, like the Excel and the PDF ones */
+#paneHand .hrow{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin:0 0 10px}
+#paneHand .hrow #sampleStatus{font-size:11.5px;color:var(--mut);line-height:1.5}
+#paneHand .hrow #sampleStatus:empty{display:none}
+#paneHand .hchk{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--mut);cursor:pointer}
+#paneHand .hchk input{margin:0}
+#paneHand .hrow-sel{margin:2px 0 10px}
+#paneHand .hrow-sel .field{min-width:210px}
+#paneHand .hrow-use{margin:12px 0 0;gap:8px;align-items:center}
+#paneHand #setStat{font-size:11.5px;color:var(--mut);line-height:1.5}
+#paneHand #cropHint{font-size:11px;color:var(--mut-2);line-height:1.65;margin:0 0 10px}
+#paneHand .note{margin-top:14px;font-size:11px;line-height:1.7;color:var(--mut-2)}
+
+
+
+
+
+
+
+/* the pane before anything is read: nothing but the way in */
+#paneHand.empty [data-honly]{display:none}
+#paneHand.empty #crops{display:none}
+#paneHand.empty #cropHint{display:none}
+#paneHand.empty #cropWarn{display:none}
+#paneHand.empty .note{display:none}
+#paneHand:not(.empty) #hempty{display:none}
 </style>
 </head>
 <body>
@@ -5748,7 +5777,11 @@ HW.download = function (blob, filename) {
     var sel = $('styleSel');
     if (!sel) return;
     var v = sel.value;
-    var mode = (v === 'custom') ? 'file' : (v === 'glyphs' ? 'hand' : 'font');
+
+    /* the mode can also be a choice whose state does not exist yet (a font file
+       not loaded, a glyph set not built): the tiles record that, see v3-hand.js */
+    var mode = (window.__v3wanted && window.__v3wanted()) || ((v === 'custom') ? 'file' : (v === 'glyphs' ? 'hand' : 'font'));
+
     showPane(mode);
     var f = FONTS[v];
     var label = sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].textContent.split(' (')[0] : '';
@@ -5779,6 +5812,9 @@ HW.download = function (blob, filename) {
       $('handCount').textContent = files ? ('اتقرأ من ' + ar(files) + ' صور') : 'لسه مفيش صور';
     }
   }
+
+  window.__v3syncTiles = syncTiles;
+
   function renderFonts() {
     var sel = $('styleSel'), box = $('fonts');
     if (!sel || !box) return;
@@ -5792,6 +5828,7 @@ HW.download = function (blob, filename) {
       b.innerHTML = '<span class="fs" style="font-family:' + f.css + '">' + f.s + '</span>' +
         '<span class="fn">' + o.textContent.split(' (')[0] + '</span>';
       b.addEventListener('click', function () {
+        if (window.__v3clearWanted) window.__v3clearWanted();
         sel.value = o.value;
         sel.dispatchEvent(new Event('change', { bubbles: true }));
         sel.dispatchEvent(new Event('input', { bubbles: true }));
@@ -5806,6 +5843,7 @@ HW.download = function (blob, filename) {
       g.className = 'ftile' + (sel.value === 'glyphs' ? ' on' : '');
       g.innerHTML = '<span class="fs" style="font-family:\'HW Ruqaa\'">٢٠ ١٥ ٧</span><span class="fn">خطي أنا (من الصورة)</span><span class="pin">مفعّل</span>';
       g.addEventListener('click', function () {
+        if (window.__v3clearWanted) window.__v3clearWanted();
         sel.value = 'glyphs';
         sel.dispatchEvent(new Event('change', { bubbles: true }));
         renderFonts(); syncTiles(); refreshHeader();
@@ -6436,6 +6474,74 @@ HW.download = function (blob, filename) {
   setTimeout(function () { inkStrip(); renderFonts(); syncTiles(); decorateCrops(); renderColCards(); renderExport(); renderPane(); syncPdfNames(); refreshHeader(); refreshSrc(); }, 400);
   window.__v3renderExport = renderExport;
   window.__v3renderPane = renderPane;
+})();
+
+</script>
+<script>
+/* ---------- step 3, the handwriting pane: behaviour ---------- */
+(function () {
+  function $(id) { return document.getElementById(id); }
+  function appState() { return (window.__hw && window.__hw.state) || {}; }
+  function sel() { return $('styleSel'); }
+
+
+  /* 9: the three mode tiles only switched which pane was visible; the real state
+     (the font select the app reads) never moved, so the next re-render, and a
+     button press causes one, put the pane back where the select said. The tiles
+     now write the state, and a choice whose state does not exist yet (no font
+     file loaded, no glyph set yet) is remembered until it does. */
+  var wanted = null;
+  function modeOf(v) { return v === 'custom' ? 'file' : (v === 'glyphs' ? 'hand' : 'font'); }
+  function firstFont() {
+    var s = sel();
+    if (!s) return null;
+    for (var i = 0; i < s.options.length; i++) {
+      var v = s.options[i].value;
+      if (v !== 'custom' && v !== 'glyphs') return v;
+    }
+    return null;
+  }
+  function setStyle(v) {
+    var s = sel();
+    if (!s || !v || s.value === v) return;
+    s.value = v;
+    s.dispatchEvent(new Event('change', { bubbles: true }));
+    s.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  window.__v3wanted = function () {
+    if (wanted && modeOf(sel() ? sel().value : '') === wanted) wanted = null;
+    return wanted;
+  };
+  window.__v3clearWanted = function () { wanted = null; };
+  document.querySelectorAll('#modes .mode').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var s = sel();
+      if (!s) return;
+      var m = b.getAttribute('data-mode');
+      if (m === 'font') {
+        wanted = null;
+        /* a font that is already chosen stays chosen: only a file font or a
+           glyph set has to fall back to the first ready font */
+        if (s.value === 'custom' || s.value === 'glyphs') setStyle(firstFont());
+      } else if (m === 'file') {
+        if (s.value === 'custom' || appState().customFont) { wanted = null; setStyle('custom'); }
+        else wanted = 'file';
+      } else {
+        if ($('styleGlyphs')) { wanted = null; setStyle('glyphs'); }
+        else wanted = 'hand';
+      }
+      if (window.__v3syncTiles) window.__v3syncTiles();
+    });
+  });
+
+
+
+
+
+
+
+
+
 })();
 
 </script>
