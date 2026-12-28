@@ -1271,44 +1271,67 @@ label[for="pdfIn1"]:hover,label[for="pdfIn"]:hover{background:var(--surface-3)}
             <span class="sp"></span>
           </div>
           <div class="ipb">
-<p class="muted" style="margin:0 0 8px">اكتب على ورقة بيضاء الأرقام <b>٠١٢٣٤٥٦٧٨٩</b> وحرف <b>غ</b> — كل واحد ٣ أو ٤ مرات، بقلم أزرق، وسيب مسافة بينهم. صوّر الورقة من فوق في نور كويس وارفع الصورة هنا. البرنامج بيقطّع الحروف من الصورة ويستخدمها في الكتابة زي ما هي، مش خط مصنوع.</p>
-    <div class="row">
-      <input type="file" id="sampleFiles" accept="image/*" multiple>
-      <button id="readSample" class="small">اقرأ الحروف من الصورة</button>
-      <label class="muted" style="display:flex;gap:5px;align-items:center"><input type="checkbox" id="blueOnly"> الحبر الأزرق بس</label>
-      <div class="field">
-        <label for="orderSel">ترتيب الحروف</label>
-        <select id="orderSel">
-          <option value="auto" selected>تلقائي</option>
-          <option value="template">نموذج مطبوع (كل حرف ٣ مرات)</option>
-          <option value="seq">0123456789 غ بالترتيب</option>
-          <option value="guess">تخمين الشكل</option>
-        </select>
-      </div>
-      <button id="getTemplate" class="ghost small">حمّل نموذج الكتابة (PDF)</button>
-      <span id="sampleStatus" class="muted"></span>
-    </div>
-    <div class="warn" id="cropWarn" hidden><span id="cropWarnTxt"></span> <button id="onlyBad" class="ghost small" style="margin-inline-start:8px">ورّيني هم بس</button></div>
-    <div class="row" id="cropSortRow">
-      <div class="field">
-        <label for="cropSort">ترتيب العرض</label>
-        <select id="cropSort">
-          <option value="attention" selected>محتاج مراجعة الأول</option>
-          <option value="low">ثقة قليلة الأول</option>
-          <option value="digit">حسب قيمة الرقم</option>
-          <option value="sheet">زي الورقة</option>
-        </select>
-      </div>
-    </div>
-    <div class="crops" id="crops"></div>
-    <div class="muted" id="cropHint" style="margin-top:8px">كيبورد: علّم على أي حرف واضغط ٠-٩ (أو 0-9) — يسمّيه وينتقل للي بعده · S أو ص = صفر · G أو غ = غ · الأسهم للتنقّل بس (يمين وشمال حرف، فوق وتحت صف) ومش بتغيّر أي حرف · Backspace يمسح اللي قبله ويرجع له · والقوايم تحت كل حرف شغالة للتعديل</div>
-    <div class="row" style="margin-top:10px">
-      <button id="useGlyphs" class="small" disabled>استخدم خطي ده</button>
-      <button id="saveSet" class="ghost small" disabled>حفظ مجموعة الحروف</button>
-      <label class="ghost small" style="padding:7px 11px;border-radius:9px;background:#eef1f8;color:#1b3aa0;cursor:pointer;font-size:13px">تحميل مجموعة محفوظة<input type="file" id="loadSet" accept=".json" hidden></label>
-      <span id="setStat" class="muted"></span>
-    </div>
-    <p class="note">الصورة بتتقري حرف حرف. لو حرف اتقطّع غلط غيّر اسمه من القايمة أو اختار «تجاهل». «نزول» بيحرّك الحرف فوق أو تحت خط الكتابة (مفيد في غ)، والسلايدر الرأسي جنب الصورة بيعمل نفس الحاجة — فوق يطلّع الحرف وتحت ينزّله، والرقم بيتحرك معاه. المعاينة تحت كل قصّة بترسم الحرف بنفس مقاس الطباعة بين رقمين على خط الكتابة، وبتتحدّث وانت بتسحب. في وضع خطك، الحروف بتتطبع بلون «لون الحبر» اللي في القسم 3، وبتحافظ على تخانة القلم.</p>
+
+
+<div id="hNew">
+
+
+<div class="hrow">
+  <input type="file" id="sampleFiles" accept="image/*" multiple hidden>
+  <button type="button" class="btn sm" id="pickHand">اختار صور الورقة</button>
+  <button id="readSample" class="small">اقرأ الحروف من الصورة</button>
+  <label class="muted hchk"><input type="checkbox" id="blueOnly"> الحبر الأزرق بس</label>
+  <button id="getTemplate" class="btn ghost sm">حمّل نموذج الكتابة (PDF)</button>
+  <span id="sampleStatus" class="muted"></span>
+</div>
+
+<div class="row hrow-sel" id="orderRow">
+  <div class="field">
+    <label for="orderSel">ترتيب الحروف</label>
+    <select id="orderSel">
+      <option value="auto" selected>تلقائي</option>
+      <option value="template">نموذج مطبوع (كل حرف ٣ مرات)</option>
+      <option value="seq">0123456789 غ بالترتيب</option>
+      <option value="guess">تخمين الشكل</option>
+    </select>
+  </div>
+</div>
+
+<div class="warn" id="cropWarn" hidden><span id="cropWarnTxt"></span> <button id="onlyBad" class="ghost small" style="margin-inline-start:8px">ورّيني هم بس</button></div>
+
+
+
+<div class="crops" id="crops"></div>
+
+
+<div class="muted" id="cropHint">كيبورد: علّم على أي حرف واضغط ٠-٩ (أو 0-9) — يسمّيه وينتقل للي بعده · S أو ص = صفر · G أو غ = غ · الأسهم للتنقّل بس (يمين وشمال حرف، فوق وتحت صف) ومش بتغيّر أي حرف · Backspace يمسح اللي قبله ويرجع له · والقوايم تحت كل حرف شغالة للتعديل</div>
+
+
+<div class="row" id="cropSortRow">
+  <div class="field">
+    <label for="cropSort">ترتيب العرض</label>
+    <select id="cropSort">
+      <option value="attention" selected>محتاج مراجعة الأول</option>
+      <option value="low">ثقة قليلة الأول</option>
+      <option value="digit">حسب قيمة الرقم</option>
+      <option value="sheet">زي الورقة</option>
+    </select>
+  </div>
+</div>
+
+<div class="row hrow-use" id="useRow">
+  <button id="useGlyphs" class="small" disabled>استخدم خطي ده</button>
+  <button id="saveSet" class="ghost small" disabled>حفظ مجموعة الحروف</button>
+
+  <label class="ghost small" style="padding:7px 11px;border-radius:9px;background:#eef1f8;color:#1b3aa0;cursor:pointer;font-size:13px">تحميل مجموعة محفوظة<input type="file" id="loadSet" accept=".json" hidden></label>
+
+  <span id="setStat" class="muted"></span>
+</div>
+
+<p class="note">الصورة بتتقري حرف حرف. لو حرف اتقطّع غلط غيّر اسمه من القايمة أو اختار «تجاهل». «نزول» بيحرّك الحرف فوق أو تحت خط الكتابة (مفيد في غ)، والسلايدر الرأسي جنب الصورة بيعمل نفس الحاجة — فوق يطلّع الحرف وتحت ينزّله، والرقم بيتحرك معاه. المعاينة تحت كل قصّة بترسم الحرف بنفس مقاس الطباعة بين رقمين على خط الكتابة، وبتتحدّث وانت بتسحب. في وضع خطك، الحروف بتتطبع بلون «لون الحبر» اللي في القسم 3، وبتحافظ على تخانة القلم.</p>
+</div>
+
+
           </div>
         </div>
       </section>
@@ -6535,6 +6558,12 @@ HW.download = function (blob, filename) {
   });
 
 
+
+  /* 1: the raw input stays in the page (the app binds it) but is hidden; the
+     button is the way in, the same shape as the Excel and PDF pickers */
+  var files = $('sampleFiles');
+  var pick = $('pickHand');
+  if (pick && files) pick.addEventListener('click', function () { files.click(); });
 
 
 
