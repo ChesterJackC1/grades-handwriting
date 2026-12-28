@@ -6343,59 +6343,18 @@ HW.download = function (blob, filename) {
 
 
 
-
-
-      /* the upload tab: the mockup's drop box around the app's own file input */
+      /* 18: no box in step 4. The app's own input and its reader stay in the page,
+         hidden, because the step 1 card feeds them and the reader depends on them */
       if (paneUp) {
-        var upRow = paneUp.querySelector('.row');
-        var pin = $('pdfIn'), prd = $('pdfRead');
-        var drop = document.createElement('div');
-        drop.className = 'block';
-        drop.innerHTML = '<div class="blabel">ارفع كشف PDF جاهز</div>' +
-          '<div class="drop"><span class="dic">' + svgIcon(I_UP, 18) + '</span>' +
-          '<span class="dt"><b>اسحب كشف PDF</b> — البرنامج بيقرأ جدوله ويوريك أعمدته</span>' +
-          '<span id="dropBtn"></span></div>' +
-          '<div class="fhint" id="upHint">بتعلّم على أعمدة الدرجات بس في الخطوة ٢، والباقي بيفضل زي ما هو في الكشف.</div>';
-        paneUp.insertBefore(drop, paneUp.firstChild);
-        var dz = drop.querySelector('.drop');
-        if (pin) {
-          pin.classList.add('v3file');
-          dz.appendChild(pin);
-          var lbl = document.createElement('label');
-          lbl.className = 'btn sm ghost';
-          lbl.setAttribute('for', 'pdfIn');
-          lbl.id = 'pdfPickUp';
-          lbl.textContent = 'اختار كشف';
-          dz.appendChild(lbl);
-          var nm = document.createElement('span');
-          nm.className = 'fname';
-          nm.id = 'pdfChosenUp';
-          nm.hidden = true;
-          dz.appendChild(nm);
-          /* the box says «اسحب», so it takes a drop: the file goes into the app's own
-             input and the app's own reader runs, nothing else */
-          ['dragenter', 'dragover'].forEach(function (ev) {
-            dz.addEventListener(ev, function (e) { e.preventDefault(); dz.classList.add('over'); });
-          });
-          ['dragleave', 'drop'].forEach(function (ev) {
-            dz.addEventListener(ev, function (e) { e.preventDefault(); dz.classList.remove('over'); });
-          });
-          dz.addEventListener('drop', function (e) {
-            var fs = e.dataTransfer && e.dataTransfer.files;
-            if (!fs || !fs.length) return;
-            try { pin.files = fs; pin.dispatchEvent(new Event('change', { bubbles: true })); } catch (err) {}
-          });
-        }
-        if (prd) { prd.style.display = 'none'; $('dropBtn').appendChild(prd); }
-        var upst = document.createElement('span');
-        upst.className = 'fname upstatus';
-        upst.id = 'upStatus';
-        if ($('dropBtn') && $('dropBtn').parentNode) $('dropBtn').parentNode.appendChild(upst);
-        if (upRow && !upRow.children.length) upRow.remove();
-        /* the mapping lives in step 2 now; the app keeps its table, just not on screen */
-        var pm = $('pdfMap');
-        if (pm) pm.style.display = 'none';
+        var pin18 = $('pdfIn'), prd18 = $('pdfRead'), upRow18 = paneUp.querySelector('.row');
+        if (pin18) { pin18.classList.add('v3file'); pin18.hidden = true; pin18.style.display = 'none'; }
+        if (prd18) { prd18.hidden = true; prd18.style.display = 'none'; }
+        if (upRow18 && upRow18.children.length) upRow18.style.display = 'none';
+        var pm18 = $('pdfMap');
+        if (pm18) pm18.style.display = 'none';
       }
+
+
 
       expBuilt = true;
     }
