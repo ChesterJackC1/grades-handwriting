@@ -6245,6 +6245,13 @@ HW.download = function (blob, filename) {
   }
 
 
+  function syncHints() {
+    var pages = document.querySelectorAll('#pages .pg').length;
+    var pr = $('preview');
+    if ($('hintPreview')) $('hintPreview').hidden = pages > 0 || (pr && pr.disabled);
+    if ($('hintShuffle')) $('hintShuffle').hidden = pages === 0;
+  }
+
   var expBuilt = false;
   function renderExport() {
     var s5 = $('s5');
@@ -6337,6 +6344,14 @@ HW.download = function (blob, filename) {
       if ($('panePrint')) { $('panePrint').hidden = true; $('panePrint').style.display = 'none'; }
 
 
+
+      /* 12: two short lines where the buttons are: what makes the file, and where
+         the other layouts live. Each one hides when it stops being true. */
+      var ehints = document.createElement('div');
+      ehints.className = 'ehints';
+      ehints.innerHTML = '<span class="eh" id="hintPreview">«معاينة الملف» هي اللي بتعمل الملف — دوس عليها الأول.</span>' +
+        '<span class="eh" id="hintShuffle">«شكل مختلف» فيها باقي الأشكال — بعد المعاينة.</span>';
+      fcard.appendChild(ehints);
 
 
 
@@ -6493,10 +6508,10 @@ HW.download = function (blob, filename) {
       if ($('zin')) $('zin').addEventListener('click', function () { zoom = Math.min(1.6, zoom + 0.1); applyZoom(); });
       if ($('zout')) $('zout').addEventListener('click', function () { zoom = Math.max(0.5, zoom - 0.1); applyZoom(); });
       new MutationObserver(function () {
-        setTimeout(function () { paneTabs(); paneStats(); syncPaneBtns(); arDigitsIn(pages); }, 30);
+        setTimeout(function () { paneTabs(); paneStats(); syncPaneBtns(); arDigitsIn(pages); syncHints(); }, 30);
       }).observe(pages, { childList: true, subtree: true });
     }
-    paneTabs(); paneStats(); syncPaneBtns(); applyZoom();
+    paneTabs(); paneStats(); syncPaneBtns(); syncHints(); applyZoom();
 
     var sub = $('paperSub');
     if (sub) {
