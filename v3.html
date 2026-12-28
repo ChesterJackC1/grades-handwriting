@@ -6580,7 +6580,13 @@ HW.download = function (blob, filename) {
     var head = $('paperpane') ? $('paperpane').querySelector('.ph') : null;
     (head || stage).appendChild(sw);
 
-    function tplPages() { return pages.children.length; }
+    function tplPages() {
+      /* the template is there when its first page is drawn on the canvas, or
+         when the produced preview has pages */
+      var cv = $('pdfCanvas');
+      var drawn = cv && !cv.classList.contains('hidden') && cv.width > 0;
+      return pages.children.length + (drawn ? 1 : 0);
+    }
     function appPages() { return document.querySelectorAll('#pages .pg').length; }
 
     function show(which) {
