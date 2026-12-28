@@ -148,6 +148,9 @@ jobs:
             console.log('ok: VERSION and the chip both carry v' + next + ' (' + base + ' + ' + bump + ')');
             process.exit(0);
           }
+          // #87: the bump is written on merge now, so this check reports instead of failing
+          console.log('this pull request will merge as v' + next + ' (' + base + ' + ' + bump + '); the bump is written on merge');
+          process.exit(0);
 
           fail([
             '',

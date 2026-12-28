@@ -1,0 +1,124 @@
+name: bump
+
+# Issue #87: the version bumps itself.
+#
+# On a merge to main this works out the bump from the pull request it came from
+# (title, commit subjects, labels - the same rules the check used: feat minor,
+# fix patch, breaking major, version:* overrides, [skip version] drops it),
+# writes VERSION and the index.html chip, and commits that back to main.
+#
+# It cannot loop: the commit it writes carries [skip version] in its message and
+# this job skips any push whose head commit carries it. It also skips when the
+# head commit is the bump commit itself.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch to bump (a test branch is fine)
+        default: main
+      bump:
+        description: Treat it as this bump instead of deriving it
+        type: choice
+        options: [derive, major, minor, patch]
+        default: derive
+
+permissions:
+  contents: write
+  pull-requests: read
+
+concurrency:
+  group: bump-${{ github.event.inputs.ref || 'main' }}
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    name: bump
+    if: ${{ !contains(github.event.head_commit.message, '[skip version]') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.ref || 'main' }}
+          fetch-depth: 2
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Write the bump
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          FORCE: ${{ github.event.inputs.bump || 'derive' }}
+          REF: ${{ github.event.inputs.ref || 'main' }}
+        run: |
+          set -euo pipefail
+          node - <<'JS'
+          const { execFileSync } = require('child_process');
+          const fs = require('fs');
+          const repo = process.env.REPO, force = (process.env.FORCE || 'derive').trim(), ref = process.env.REF;
+          const gh = (...a) => execFileSync('gh', a, { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+          const rank = { none: 0, patch: 1, minor: 2, major: 3 };
+          const CHIP = /color:#8d9ab8">v(\d+\.\d+\.\d+)</;
+
+          // where the version stands now, on this branch
+          const current = fs.existsSync('VERSION') ? fs.readFileSync('VERSION', 'utf8').trim() : '';
+          if (!/^\d+\.\d+\.\d+$/.test(current)) { console.log('no VERSION on ' + ref + ': nothing to bump'); process.exit(0); }
+
+          // what was merged: the pull request whose merge put this commit on the branch
+          const sha = gh('rev-parse', 'HEAD').trim();
+          let title = '', messages = [];
+          try {
+            const pr = JSON.parse(gh('api', 'repos/' + repo + '/commits/' + sha + '/pulls'));
+            if (pr.length) {
+              title = pr[0].title || '';
+              const labels = (pr[0].labels || []).map((l) => l.name.toLowerCase());
+              messages = JSON.parse(gh('api', 'repos/' + repo + '/pulls/' + pr[0].number + '/commits', '--paginate'));
+              messages = messages.map((c) => c.commit.message);
+              for (const name of ['version:major', 'version:minor', 'version:patch', 'major', 'minor', 'patch']) {
+                if (labels.includes(name)) force === 'derive' && (process.env.FORCE = name.replace('version:', ''));
+              }
+            }
+          } catch (e) { /* a direct push, no pull request: use the commit subject */ }
+          if (!messages.length) messages = [gh('log', '-1', '--pretty=%B', sha)];
+
+          const forced = (process.env.FORCE || 'derive').trim();
+          let bump = 'none';
+          for (const message of [title].concat(messages)) {
+            if (!message || message.includes('[skip version]')) continue;
+            const lines = message.split('\n'), subject = lines[0], body = lines.slice(1).join('\n');
+            let b = 'none';
+            if (/^[a-z]+(\([^)]*\))?!:/.test(subject) || /(^|\n)BREAKING[ -]CHANGE:/.test(body)) b = 'major';
+            else if (/^feat(\([^)]*\))?:/.test(subject)) b = 'minor';
+            else if (/^fix(\([^)]*\))?:/.test(subject)) b = 'patch';
+            if (rank[b] > rank[bump]) bump = b;
+          }
+          if (forced !== 'derive') bump = forced;
+          if (bump === 'none') { console.log('no fix, feat or breaking change here: no bump'); process.exit(0); }
+
+          const [maj, min, pat] = current.split('.').map(Number);
+          const next = bump === 'major' ? (maj + 1) + '.0.0' : bump === 'minor' ? maj + '.' + (min + 1) + '.0' : maj + '.' + min + '.' + (pat + 1);
+
+          const html = fs.readFileSync('index.html', 'utf8');
+          const chip = (html.match(CHIP) || [])[1] || '';
+          if (chip === next && current === next) { console.log('already at ' + next); process.exit(0); }
+          const nextHtml = html.replace(/(color:#8d9ab8">v)\d+\.\d+\.\d+(<)/, '$1' + next + '$2');
+          if (nextHtml === html) { console.log('the chip was not found in index.html'); process.exit(1); }
+
+          fs.writeFileSync('VERSION', next + '\n');
+          fs.writeFileSync('index.html', nextHtml);
+          fs.writeFileSync('/tmp/bump.txt', next + ' ' + bump);
+          console.log('bumping ' + current + ' -> ' + next + ' (' + bump + ')');
+          JS
+          if [ ! -f /tmp/bump.txt ]; then echo "no bump written"; exit 0; fi
+          read -r NEXT KIND < /tmp/bump.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add VERSION index.html
+          git commit -m "chore: version $NEXT ($KIND) [skip version]"
+          git push origin HEAD:"$REF"
+          echo "committed v$NEXT to $REF"
