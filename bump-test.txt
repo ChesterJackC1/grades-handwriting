@@ -1,1 +1,0 @@
-Throwaway file for the version bump test, issue #87.
