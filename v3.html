@@ -959,6 +959,20 @@ button.tab.on{background:var(--surface);color:var(--txt);font-weight:600;box-sha
 #paperPlaceholder{min-height:320px;display:flex;align-items:center;justify-content:center;color:var(--mut);font-size:12px;padding:24px;text-align:center}
 .paperpane .pstage{align-items:flex-start}
 #pstat{font-size:11px}
+
+/* ---- the hint under the two source cards: a hint, not a control ---- */
+.srcjoin{background:transparent;border:0;padding:1px 0;margin-top:11px;color:var(--mut)}
+.srcjoin .arw{color:var(--mut-2)}
+.srcjoin b{color:var(--txt)}
+.srcjoin .who{display:none}
+
+/* the native picker is never shown: the page's own button opens it */
+.pdfin{position:absolute!important;width:1px!important;height:1px!important;opacity:0!important;pointer-events:none!important;margin:0!important}
+.srcfoot{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.srcfoot .fname{font-size:11.5px;color:var(--txt);max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:ltr;text-align:right}
+#s5 .drop .fname{font-size:11.5px;color:var(--txt);max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:ltr;text-align:right}
+label[for="pdfIn1"],label[for="pdfIn"]{cursor:pointer;display:inline-flex;align-items:center;height:31px;padding:0 11px;border-radius:9px;border:1px solid var(--line-2);background:var(--surface);color:var(--txt);font-size:12px;font-weight:600;box-shadow:var(--sh-1)}
+label[for="pdfIn1"]:hover,label[for="pdfIn"]:hover{background:var(--surface-3)}
 </style>
 </head>
 <body>
@@ -1067,7 +1081,8 @@ button.tab.on{background:var(--surface);color:var(--txt);font-weight:600;box-sha
                 <div class="srcfoot">
                   <span id="pdfStatus1">الورقة هتتطبع على شكله بالظبط</span>
                   <input type="file" id="pdfIn1" accept="application/pdf" class="pdfin">
-                  <button class="btn sm ghost" id="pdfSwap" hidden>استبدل</button>
+                  <label class="btn sm ghost" for="pdfIn1" id="pdfPick1">اختار كشف</label>
+                  <span class="fname" id="pdfChosen1" hidden></span>
                   <button class="btn sm" id="pdfRead1">اقرأ الكشف</button>
                 </div>
               </div>
@@ -1077,7 +1092,6 @@ button.tab.on{background:var(--surface);color:var(--txt);font-weight:600;box-sha
           <div class="srcjoin">
             <span class="arw"><svg width="15" height="15" viewBox="0 0 24 24" fill="none"><path d="M20 12H5m0 0l5-5m-5 5l5 5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
             <span id="joinTxt">الكشف هيتعمل من <b>الشيت</b> نفسه: نفس الأعمدة والعناوين، والدرجات بخط اليد.</span>
-            <span class="who" id="joinWho"><button class="on" data-src="xls">الشيت</button><button data-src="pdf">PDF</button></span>
           </div>
         </section>
       </div>
@@ -5621,7 +5635,7 @@ HW.download = function (blob, filename) {
       return true;
     } catch (e) { return false; }
   }
-  if ($('pdfIn1')) $('pdfIn1').addEventListener('change', function () { handPdfOver(); setTimeout(refreshSrc, 60); });
+  if ($('pdfIn1')) $('pdfIn1').addEventListener('change', function () { handPdfOver(); syncPdfNames(); setTimeout(refreshSrc, 60); });
   if ($('pdfRead1')) $('pdfRead1').addEventListener('click', function () {
     handPdfOver();
     var b = document.querySelector('#paneUp #pdfRead');
@@ -6047,6 +6061,17 @@ HW.download = function (blob, filename) {
   var I_UP = '<path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M4 16v3.5h16V16" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>';
   var I_PDF = '<path d="M6 3h8l4 4v14H6z" stroke="currentColor" stroke-width="1.6"/><path d="M14 3v4h4" stroke="currentColor" stroke-width="1.6"/><path d="M9.2 12.2c2.6-.4 4.2 3.4 5.6 3.2 1-.2.2-2.6-.9-2.3-1.6.4-1.4 4.2 2 4.6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>';
 
+  /* the native file input never shows: the page says which file was chosen */
+  function syncPdfNames() {
+    [['pdfIn1', 'pdfChosen1'], ['pdfIn', 'pdfChosenUp']].forEach(function (pair) {
+      var inp = $(pair[0]), out = $(pair[1]);
+      if (!out) return;
+      var f = inp && inp.files && inp.files[0];
+      out.textContent = f ? f.name : '';
+      out.hidden = !f;
+    });
+  }
+
   function sheetBase() {
     var sel = $('sheetSel');
     var t = sel && sel.options && sel.selectedIndex >= 0 ? String(sel.options[sel.selectedIndex].textContent || '') : '';
@@ -6159,8 +6184,14 @@ HW.download = function (blob, filename) {
           var lbl = document.createElement('label');
           lbl.className = 'btn sm ghost';
           lbl.setAttribute('for', 'pdfIn');
+          lbl.id = 'pdfPickUp';
           lbl.textContent = 'اختار كشف';
           dz.appendChild(lbl);
+          var nm = document.createElement('span');
+          nm.className = 'fname';
+          nm.id = 'pdfChosenUp';
+          nm.hidden = true;
+          dz.appendChild(nm);
           /* the box says «اسحب», so it takes a drop: the file goes into the app's own
              input and the app's own reader runs, nothing else */
           ['dragenter', 'dragover'].forEach(function (ev) {
@@ -6187,6 +6218,7 @@ HW.download = function (blob, filename) {
 
     /* live bits: the file name, the page count, the ready badge */
     var fcName = $('fcName'), fcMeta = $('fcMeta'), fcBadge = $('fcBadge'), dl = $('dl');
+    syncPdfNames();
     if (fcName) fcName.textContent = sheetBase() + ' — كشف بخط اليد.pdf';
     var pagesN = document.querySelectorAll('#pages .page, #pages > div').length;
     var dpiEl = $('dpi');
@@ -6339,9 +6371,9 @@ HW.download = function (blob, filename) {
     if (e.target && e.target.id === 'file') schedule();
   }, true);
 
-  inkStrip(); renderFonts(); syncTiles(); decorateCrops(); renderColCards(); renderExport(); renderPane();
+  inkStrip(); renderFonts(); syncTiles(); decorateCrops(); renderColCards(); renderExport(); renderPane(); syncPdfNames();
   refreshHeader(); refreshSrc();
-  setTimeout(function () { inkStrip(); renderFonts(); syncTiles(); decorateCrops(); renderColCards(); renderExport(); renderPane(); refreshHeader(); refreshSrc(); }, 400);
+  setTimeout(function () { inkStrip(); renderFonts(); syncTiles(); decorateCrops(); renderColCards(); renderExport(); renderPane(); syncPdfNames(); refreshHeader(); refreshSrc(); }, 400);
   window.__v3renderExport = renderExport;
   window.__v3renderPane = renderPane;
 })();
