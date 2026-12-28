@@ -6316,18 +6316,18 @@ HW.download = function (blob, filename) {
 
 
       /* the file card, and the app's own buttons inside it */
-      var fcard = document.createElement('div');
-      fcard.className = 'block';
-      fcard.id = 'fileBlock';
-      fcard.innerHTML = '<div class="blabel">الملف</div>' +
-        '<div class="filecard"><span class="fic">' + svgIcon(I_FILE, 19) + '</span>' +
-        '<span class="fmeta"><b id="fcName">كشف بخط اليد.pdf</b><span id="fcMeta">لسه مفيش معاينة</span></span>' +
-        '<span class="badge warn" id="fcBadge">لسه</span></div>' +
-        '<div class="frow" id="fcRow"></div>' +
-        '<div class="fhint">الورقة اللي في الجنب هي نفسها اللي في الملف.</div>';
+      // var fcard = document.createElement('div');
+      // fcard.className = 'block';
+      // fcard.id = 'fileBlock';
+      // fcard.innerHTML = '<div class="blabel">الملف</div>' +
+      //   '<div class="filecard"><span class="fic">' + svgIcon(I_FILE, 19) + '</span>' +
+      //   '<span class="fmeta"><b id="fcName">كشف بخط اليد.pdf</b><span id="fcMeta">لسه مفيش معاينة</span></span>' +
+      //   '<span class="badge warn" id="fcBadge">لسه</span></div>' +
+      //   '<div class="frow" id="fcRow"></div>' +
+      //   '<div class="fhint">الورقة اللي في الجنب هي نفسها اللي في الملف.</div>';
       /* the mockup's order: the result card, the warnings, the print settings, the file, the pages */
       if (psToMove) paneGen.appendChild(psToMove);
-      paneGen.appendChild(fcard);
+      // paneGen.appendChild(fcard);
       var row = $('fcRow');
       ['preview', 'dl', 'genPrint', 'reshuffle'].forEach(function (id) {
         var b = $(id);
