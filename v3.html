@@ -6824,6 +6824,44 @@ HW.download = function (blob, filename) {
   });
 
 
+  /* 3: Auto Update repaints the pane whenever a step is completed */
+  var auto = $('autoUpd');
+  function isAuto() { return !!(auto && auto.checked); }
+  function firePreview() {
+    var b = $('preview');
+    if (b && !b.disabled) b.click();
+  }
+  var pending = null;
+  function later(fn, ms) { clearTimeout(pending); pending = setTimeout(fn, ms || 500); }
+  function repaint(force) {
+    if (!force && !isAuto()) { syncTabs(); return; }
+    var d = desired();
+    if (d) show(d);
+  }
+  window.__v3repaint = repaint;
+
+  /* a new sheet, a new statement, a column ticked, a font picked */
+  document.addEventListener('change', function (e) {
+    var t = e.target;
+    if (!t) return;
+    if (t.id === 'file') { later(function () { buildSheet(); repaint(true); }, 1200); }
+    else if (t.id === 'pdfIn') { later(function () { repaint(true); }, 1500); }
+    else if (t.id === 'styleSel' || t.id === 'numerals' || (t.type === 'checkbox' && t.closest && t.closest('#cols'))) {
+      if (!isAuto()) return;
+      later(function () { firePreview(); later(function () { buildSheet(); repaint(true); }, 1200); }, 300);
+    }
+  }, true);
+  document.addEventListener('click', function (e) {
+    var t = e.target;
+    if (!t) return;
+    if (t.id === 'preview' || (t.closest && t.closest('#panePreview'))) later(function () { repaint(true); }, 1500);
+  }, true);
+  var go = window.__v3 && window.__v3.go;
+  if (go) window.__v3.go = function (n) {
+    go(n);
+    later(function () { syncTabs(); repaint(true); }, 300);
+  };
+
 
 
 
