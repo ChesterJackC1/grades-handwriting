@@ -55,10 +55,11 @@ jobs:
           const fs = require('fs');
           const repo = process.env.REPO, ref = process.env.REF;
           const gh = (...a) => execFileSync('gh', a, { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+          const git = (...a) => execFileSync('git', a, { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
           const rank = { none: 0, patch: 1, minor: 2, major: 3 };
           const CHIP = /color:#8d9ab8">v(\d+\.\d+\.\d+)</;
 
-          const head = gh('log', '-1', '--pretty=%B').trim();
+          const head = git('log', '-1', '--pretty=%B').trim();
           if (head.includes('[skip version]')) { console.log('the head commit is a version commit: nothing to do'); process.exit(0); }
 
           const current = fs.existsSync('VERSION') ? fs.readFileSync('VERSION', 'utf8').trim() : '';
