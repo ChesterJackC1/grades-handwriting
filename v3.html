@@ -1042,15 +1042,6 @@ label[for="pdfIn1"]:hover,label[for="pdfIn"]:hover{background:var(--surface-3)}
 #paneHand.empty #cropWarn{display:none}
 #paneHand.empty .note{display:none}
 #paneHand:not(.empty) #hempty{display:none}
-
-/* ---------- step 4, the export step ---------- */
-
-/* the two short lines that say what the buttons do */
-.ehints{display:flex;flex-direction:column;gap:5px;margin:10px 0 0}
-.eh{display:flex;gap:6px;align-items:flex-start;font-size:11.5px;line-height:1.55;color:var(--mut)}
-.eh::before{content:'';flex:0 0 auto;width:5px;height:5px;border-radius:50%;background:var(--ink);opacity:.5;margin-top:6px}
-.eh[hidden]{display:none}
-
 </style>
 </head>
 <body>
@@ -1454,13 +1445,10 @@ label[for="pdfIn1"]:hover,label[for="pdfIn"]:hover{background:var(--surface-3)}
   <aside class="paperpane" id="paperpane">
     <div class="ph">
       <div class="ph-t"><b>الورقة</b><span id="paperSub">مفيش شيت لسه</span></div>
-
-
       <div class="ptabs" id="ptabs"></div>
       <div class="pzoom"><button id="zout" title="أصغر">−</button><span id="zlab">١٠٠٪</span><button id="zin" title="أكبر">+</button></div>
     </div>
     <div class="pstage" id="pstage">
-
       <div class="paper ph0" id="paperPlaceholder"><span>الصفحة هتظهر هنا بعد «معاينة الملف»</span></div>
     </div>
     <div class="pfoot2">
@@ -6194,7 +6182,7 @@ HW.download = function (blob, filename) {
   /* a statement read rewrites the mapping screen: the cards' targets follow it */
   var mapBox = $('pdfMap');
   if (mapBox) new MutationObserver(function () { setTimeout(function () { renderColCards(true); }, 50); }).observe(mapBox, { childList: true });
-  if ($('pdfRead')) $('pdfRead').addEventListener('click', function () { setTimeout(function () { renderColCards(true); refreshSrc(); openOnTemplate(true); }, 1500); });
+  if ($('pdfRead')) $('pdfRead').addEventListener('click', function () { setTimeout(function () { renderColCards(true); refreshSrc(); }, 1500); });
   window.__v3renderCols = function () { renderColCards(true); };
 
 
@@ -6248,25 +6236,6 @@ HW.download = function (blob, filename) {
     return t || 'كشف';
   }
 
-
-
-  /* 19: while a pdf template is loaded, step 4 opens on «ارفع PDF» */
-  var lastTemplateKey = null;
-  function templateKey() {
-    var pp = $('pdfPages');
-    return pp ? pp.children.length : 0;
-  }
-  function openOnTemplate(force) {
-    var up = $('tabUp'), gen = $('tabGen');
-    if (!up || !gen) return;
-    var k = templateKey();
-    if (!k) { lastTemplateKey = 0; return; }
-    var fresh = (k !== lastTemplateKey);
-    lastTemplateKey = k;
-    if ((force || fresh) && gen.classList.contains('on')) up.click();
-  }
-  window.__v3openOnTemplate = openOnTemplate;
-
   var expBuilt = false;
   function renderExport() {
     var s5 = $('s5');
@@ -6314,7 +6283,6 @@ HW.download = function (blob, filename) {
       var psBlock = grid4 && grid4.closest('.block');
       var psToMove = (psBlock && psBlock.parentNode !== paneGen) ? psBlock : null;
 
-
       /* the file card, and the app's own buttons inside it */
       // var fcard = document.createElement('div');
       // fcard.className = 'block';
@@ -6332,11 +6300,6 @@ HW.download = function (blob, filename) {
       ['preview', 'dl', 'genPrint', 'reshuffle'].forEach(function (id) {
         var b = $(id);
         if (!b) return;
-
-        /* 11: printing from the page is gone. The app's own button stays in the
-           page because its own code holds it, but nothing shows it any more. */
-        if (id === 'genPrint') { b.hidden = true; b.style.display = 'none'; return; }
-
         b.classList.remove('small', 'ghost');
         b.className = 'btn';
         if (id === 'preview') { b.textContent = 'معاينة الملف'; b.classList.add('primary'); }
@@ -6355,34 +6318,57 @@ HW.download = function (blob, filename) {
         if (!oldRow.children.length) oldRow.remove();
       }
 
-
-
-
-
-      /* the app's own print button, wherever the card ended up */
-      if ($('genPrint')) { $('genPrint').hidden = true; $('genPrint').style.display = 'none'; }
-      /* the same button in the paper pane, and there is none in the mobile bar */
-      if ($('panePrint')) { $('panePrint').hidden = true; $('panePrint').style.display = 'none'; }
-
-
-
-
-
-
-
-      /* 18: no box in step 4. The app's own input and its reader stay in the page,
-         hidden, because the step 1 card feeds them and the reader depends on them */
+      /* the upload tab: the mockup's drop box around the app's own file input */
       if (paneUp) {
-        var pin18 = $('pdfIn'), prd18 = $('pdfRead'), upRow18 = paneUp.querySelector('.row');
-        if (pin18) { pin18.classList.add('v3file'); pin18.hidden = true; pin18.style.display = 'none'; }
-        if (prd18) { prd18.hidden = true; prd18.style.display = 'none'; }
-        if (upRow18 && upRow18.children.length) upRow18.style.display = 'none';
-        var pm18 = $('pdfMap');
-        if (pm18) pm18.style.display = 'none';
+        var upRow = paneUp.querySelector('.row');
+        var pin = $('pdfIn'), prd = $('pdfRead');
+        var drop = document.createElement('div');
+        drop.className = 'block';
+        drop.innerHTML = '<div class="blabel">ارفع كشف PDF جاهز</div>' +
+          '<div class="drop"><span class="dic">' + svgIcon(I_UP, 18) + '</span>' +
+          '<span class="dt"><b>اسحب كشف PDF</b> — البرنامج بيقرأ جدوله ويوريك أعمدته</span>' +
+          '<span id="dropBtn"></span></div>' +
+          '<div class="fhint" id="upHint">بتعلّم على أعمدة الدرجات بس في الخطوة ٢، والباقي بيفضل زي ما هو في الكشف.</div>';
+        paneUp.insertBefore(drop, paneUp.firstChild);
+        var dz = drop.querySelector('.drop');
+        if (pin) {
+          pin.classList.add('v3file');
+          dz.appendChild(pin);
+          var lbl = document.createElement('label');
+          lbl.className = 'btn sm ghost';
+          lbl.setAttribute('for', 'pdfIn');
+          lbl.id = 'pdfPickUp';
+          lbl.textContent = 'اختار كشف';
+          dz.appendChild(lbl);
+          var nm = document.createElement('span');
+          nm.className = 'fname';
+          nm.id = 'pdfChosenUp';
+          nm.hidden = true;
+          dz.appendChild(nm);
+          /* the box says «اسحب», so it takes a drop: the file goes into the app's own
+             input and the app's own reader runs, nothing else */
+          ['dragenter', 'dragover'].forEach(function (ev) {
+            dz.addEventListener(ev, function (e) { e.preventDefault(); dz.classList.add('over'); });
+          });
+          ['dragleave', 'drop'].forEach(function (ev) {
+            dz.addEventListener(ev, function (e) { e.preventDefault(); dz.classList.remove('over'); });
+          });
+          dz.addEventListener('drop', function (e) {
+            var fs = e.dataTransfer && e.dataTransfer.files;
+            if (!fs || !fs.length) return;
+            try { pin.files = fs; pin.dispatchEvent(new Event('change', { bubbles: true })); } catch (err) {}
+          });
+        }
+        if (prd) { prd.style.display = 'none'; $('dropBtn').appendChild(prd); }
+        var upst = document.createElement('span');
+        upst.className = 'fname upstatus';
+        upst.id = 'upStatus';
+        if ($('dropBtn') && $('dropBtn').parentNode) $('dropBtn').parentNode.appendChild(upst);
+        if (upRow && !upRow.children.length) upRow.remove();
+        /* the mapping lives in step 2 now; the app keeps its table, just not on screen */
+        var pm = $('pdfMap');
+        if (pm) pm.style.display = 'none';
       }
-
-
-
       expBuilt = true;
     }
 
@@ -6479,7 +6465,7 @@ HW.download = function (blob, filename) {
       if ($('zin')) $('zin').addEventListener('click', function () { zoom = Math.min(1.6, zoom + 0.1); applyZoom(); });
       if ($('zout')) $('zout').addEventListener('click', function () { zoom = Math.max(0.5, zoom - 0.1); applyZoom(); });
       new MutationObserver(function () {
-        setTimeout(function () { paneTabs(); paneStats(); syncPaneBtns(); arDigitsIn(pages); openOnTemplate(false); }, 30);
+        setTimeout(function () { paneTabs(); paneStats(); syncPaneBtns(); arDigitsIn(pages); }, 30);
       }).observe(pages, { childList: true, subtree: true });
     }
     paneTabs(); paneStats(); syncPaneBtns(); applyZoom();
@@ -6494,7 +6480,6 @@ HW.download = function (blob, filename) {
       if (dpiEl) bits.push(dpiEl.value + ' dpi');
       sub.textContent = arDigits(bits.join(' · '));
     }
-
   }
   function syncPaneBtns() {
     var dl = $('dl'), rs = $('reshuffle'), pr = $('preview');
@@ -6513,13 +6498,6 @@ HW.download = function (blob, filename) {
         : 'الورقة اللي في الجنب هي نفسها اللي هتتحمل — اعمل «معاينة الملف» الأول.';
     }
   }
-
-
-  var goBase = window.__v3.go;
-  window.__v3.go = function (n) {
-    goBase(n);
-    if (n === 4) setTimeout(function () { openOnTemplate(true); }, 120);
-  };
 
   window.__v3.refreshHeader = refreshHeader;
 
@@ -6685,12 +6663,7 @@ HW.download = function (blob, filename) {
     $('setStatLoad').textContent = setStat.textContent;
   }).observe(setStat, { childList: true, characterData: true, subtree: true });
 
-
-
 })();
-
-</script>
-<script>
 
 </script>
 </body>
