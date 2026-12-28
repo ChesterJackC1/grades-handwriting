@@ -1044,6 +1044,15 @@ label[for="pdfIn1"]:hover,label[for="pdfIn"]:hover{background:var(--surface-3)}
 #paneHand:not(.empty) #hempty{display:none}
 
 
+/* the switch between the app's pages and the template, in the pane header */
+#paperpane .pview{display:inline-flex;gap:3px;padding:3px;border:1px solid var(--line);border-radius:9px;background:var(--surface-3);margin-inline-start:auto}
+#paperpane .pv{height:24px;padding:0 10px;border:0;border-radius:7px;background:transparent;color:var(--mut);font:inherit;font-size:11.5px;font-weight:600;cursor:pointer;box-shadow:none}
+#paperpane .pv.on{background:var(--surface);color:var(--txt)}
+#paperpane .paneTpl{width:100%;overflow:auto;text-align:center;padding:10px}
+#paperpane .paneTpl[hidden]{display:none}
+
+
+
 </style>
 </head>
 <body>
@@ -6536,6 +6545,78 @@ HW.download = function (blob, filename) {
     run();
     setTimeout(run, 600);
     setTimeout(run, 1500);
+  })();
+
+
+  /* 24: the template preview lives in the left pane now, next to the app's own
+     pages, with a small switch between them. The app's drawing, the canvas and
+     its pages are kept exactly as they are; only where they sit changes. */
+  (function templateInPane() {
+    var stage = $('pstage'), canvas = $('pdfCanvas'), pages = $('pdfPages');
+    if (!stage || !canvas || !pages) return;
+
+    var holder = document.createElement('div');
+    holder.className = 'paneTpl';
+    holder.id = 'paneTpl';
+    holder.hidden = true;
+    holder.appendChild(canvas);
+    holder.appendChild(pages);
+    stage.appendChild(holder);
+
+    var sw = document.createElement('div');
+    sw.className = 'pview';
+    sw.id = 'pview';
+    sw.setAttribute('role', 'tablist');
+    sw.setAttribute('aria-label', 'الورقة');
+    sw.innerHTML = '<button type="button" class="pv on" data-pv="pdf" role="tab" aria-selected="true">الصفحات</button>' +
+                   '<button type="button" class="pv" data-pv="tpl" role="tab" aria-selected="false">الكشف</button>';
+    var head = $('paperpane') ? $('paperpane').querySelector('.ph') : null;
+    (head || stage).appendChild(sw);
+
+    function tplPages() { return pages.children.length; }
+    function appPages() { return document.querySelectorAll('#pages .pg').length; }
+
+    function show(which) {
+      if (which === 'tpl' && !tplPages()) which = 'pdf';
+      var pp = $('panePages');
+      if (pp) pp.style.display = which === 'tpl' ? 'none' : '';
+      holder.hidden = which !== 'tpl';
+      var ph = $('paperPlaceholder');
+      if (ph) ph.style.display = (which === 'pdf' && !appPages()) ? '' : 'none';
+      Array.prototype.slice.call(sw.querySelectorAll('.pv')).forEach(function (b) {
+        var on = b.getAttribute('data-pv') === which;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+      applyZoom();
+      window.__v3PaneView = which;
+    }
+    window.__v3PaneShow = show;
+
+    sw.addEventListener('click', function (e) {
+      var b = e.target.closest ? e.target.closest('.pv') : null;
+      if (b) show(b.getAttribute('data-pv'));
+    });
+
+    /* a template arriving is what the pane opens on, the way it does today */
+    var seen = tplPages();
+    new MutationObserver(function () {
+      var n = tplPages();
+      if (n && !seen) show('tpl');
+      else if (!n && window.__v3PaneView === 'tpl') show('pdf');
+      seen = n;
+    }).observe(pages, { childList: true });
+
+    /* the app keeps moving its own pages into the pane: hold the chosen view */
+    setInterval(function () {
+      var pp = $('panePages');
+      var pg = $('pages');
+      if (pg) { holder.style.transformOrigin = 'top center'; holder.style.transform = pg.style.transform; }
+      if (!pp) return;
+      if (window.__v3PaneView === 'tpl') { pp.style.display = 'none'; holder.hidden = false; }
+    }, 700);
+
+    show(tplPages() ? 'tpl' : 'pdf');
   })();
 
   window.__v3.refreshHeader = refreshHeader;
