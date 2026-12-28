@@ -6501,6 +6501,16 @@ HW.download = function (blob, filename) {
     });
   })();
 
+
+  /* 22: the template preview's toolbar carries its own «اطبع»; it goes, and the
+     other three buttons in that toolbar stay as they are */
+  (function hidePdfPrint() {
+    var b = $('pdfPrint');
+    if (!b) return;
+    b.hidden = true;
+    b.style.display = 'none';
+  })();
+
   window.__v3.refreshHeader = refreshHeader;
 
   /* one observer, throttled: the app writes into #fname, #cols, #pages as it goes,
