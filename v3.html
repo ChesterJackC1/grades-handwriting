@@ -6511,6 +6511,33 @@ HW.download = function (blob, filename) {
     b.style.display = 'none';
   })();
 
+
+  /* 23: «ارفع PDF» comes first in the tab row, and step 4 opens on it. The app
+     owns the clicks and the .on class, so the order is the DOM's and the default
+     state is the app's own handler doing its normal job. A real click on either
+     tab stops the retries, so the choice is never fought back. */
+  (function upFirst() {
+    ['tabGen', 'tabUp'].forEach(function (id) {
+      var b = $(id);
+      if (b) b.addEventListener('click', function (e) { if (e.isTrusted) window.__v3TabsTouched = true; }, true);
+    });
+    function run() {
+      var tabs = $('outTabs'), tu = $('tabUp'), tg = $('tabGen');
+      if (!tabs || !tu || !tg) return;
+      if (tg.parentNode === tabs && tg.previousElementSibling !== tu) tabs.insertBefore(tu, tg);
+      if (window.__v3TabsTouched) return;
+      if (tu.onclick) { tu.click(); return; }
+      var pu = $('paneUp'), pg = $('paneGen');
+      if (pu) pu.classList.remove('hidden');
+      if (pg) pg.classList.add('hidden');
+      tu.classList.add('on'); tu.setAttribute('aria-selected', 'true');
+      tg.classList.remove('on'); tg.setAttribute('aria-selected', 'false');
+    }
+    run();
+    setTimeout(run, 600);
+    setTimeout(run, 1500);
+  })();
+
   window.__v3.refreshHeader = refreshHeader;
 
   /* one observer, throttled: the app writes into #fname, #cols, #pages as it goes,
