@@ -6864,6 +6864,10 @@ HW.download = function (blob, filename) {
 
 
 
+  /* 1: the page tabs are out of the way. The zoom and the counts stay: he
+     answered that only the tabs go */
+  Array.prototype.slice.call(document.querySelectorAll('.paperpane .ptabs')).forEach(function (el) { el.style.display = 'none'; });
+
 
   /* a sheet is chosen: the pane shows the sheet, the way it does today */
   document.addEventListener('change', function (e) {
