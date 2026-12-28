@@ -1028,6 +1028,12 @@ label[for="pdfIn1"]:hover,label[for="pdfIn"]:hover{background:var(--surface-3)}
 
 
 
+#paneHand .hempty{display:flex;flex-direction:column;align-items:flex-start;gap:5px;padding:15px 16px 14px;margin:0 0 12px;border:1px dashed var(--line-2);border-radius:12px;background:linear-gradient(180deg,#FFFDF7,#FBF8EF)}
+#paneHand .hempty-ic{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:10px;background:#fff;border:1px solid var(--paper-line);color:var(--ink);margin-bottom:2px}
+#paneHand .hempty b{font-size:13px;font-weight:600;color:var(--txt)}
+#paneHand .hempty p{margin:0;font-size:11.5px;line-height:1.7;color:var(--mut);max-width:64ch}
+#paneHand .hempty .hempty-2{color:var(--mut-2)}
+
 
 /* the pane before anything is read: nothing but the way in */
 #paneHand.empty [data-honly]{display:none}
@@ -1289,6 +1295,13 @@ label[for="pdfIn1"]:hover,label[for="pdfIn"]:hover{background:var(--surface-3)}
 
 
 <div id="hNew">
+
+<div class="hempty" id="hempty">
+  <span class="hempty-ic"><svg width="21" height="21" viewBox="0 0 24 24" fill="none"><path d="M4 19.5V15l9.5-9.5 4 4L8 19.5H4z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M13 6.5l4 4" stroke="currentColor" stroke-width="1.6"/></svg></span>
+  <b>صوّر ورقة مكتوبة بإيدك</b>
+  <p>اكتب الأرقام <b>٠١٢٣٤٥٦٧٨٩</b> وحرف <b>غ</b>، كل واحد ٣ أو ٤ مرات، بقلم أزرق، وسيب مسافة بينهم. صوّر الورقة من فوق في نور كويس.</p>
+  <p class="hempty-2">البرنامج بيقطّع الحروف من الصورة ويستخدمها زي ما هي، مش خط مصنوع.</p>
+</div>
 
 
 <div class="hrow">
