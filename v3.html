@@ -6666,7 +6666,7 @@ HW.download = function (blob, filename) {
       var el = e.target;
       if (!el || !on()) return;
       if (el.id === 'file') { later(function () { repaintPages(); }, 900); return; }
-      if (el.id === 'pdfIn') { later(function () { paint('tpl'); }, 900); return; }
+      if (el.id === 'pdfIn' || el.id === 'pdfIn1') { later(function () { paint('tpl'); }, 1200); return; }
       if (el.id === 'styleSel' || el.id === 'numerals') { later(function () { repaintPages(); }, 400); return; }
       if (el.type === 'checkbox' && el.closest && el.closest('#cols')) { later(function () { repaintPages(); }, 400); return; }
     }, true);
@@ -6675,8 +6675,11 @@ HW.download = function (blob, filename) {
       var base = window.__v3PaneShow;
       window.__v3PaneShow = function (which) {
         if (which === 'pdf' && on()) {
-          var tp = $('pdfPages');
-          if (tp && tp.children.length) which = 'tpl';
+          /* a statement is loaded when its first page is drawn, or when the
+             produced preview has pages: either way the template wins */
+          var cv = $('pdfCanvas'), tp = $('pdfPages');
+          var drawn = cv && !cv.classList.contains('hidden') && cv.width > 0;
+          if (drawn || (tp && tp.children.length)) which = 'tpl';
         }
         return base(which);
       };
