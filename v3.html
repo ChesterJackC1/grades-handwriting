@@ -1019,6 +1019,13 @@ label[for="pdfIn1"]:hover,label[for="pdfIn"]:hover{background:var(--surface-3)}
 
 
 
+#paneHand .hseg{display:inline-flex;gap:3px;padding:3px;margin:0 0 12px;border:1px solid var(--line);border-radius:11px;background:var(--surface-3)}
+#paneHand .hseg-b{height:29px;padding:0 13px;border:0;border-radius:8px;background:transparent;color:var(--mut);font:inherit;font-size:12px;font-weight:600;cursor:pointer;box-shadow:none}
+#paneHand .hseg-b:hover{color:var(--txt)}
+#paneHand .hseg-b.on{background:var(--surface);color:var(--txt);box-shadow:var(--sh-1)}
+#paneHand .hint{font-size:11.5px;color:var(--mut);line-height:1.6;margin:0 0 9px}
+#paneHand #setStatLoad{font-size:11.5px;color:var(--mut);line-height:1.5}
+
 
 
 
@@ -1275,6 +1282,11 @@ label[for="pdfIn1"]:hover,label[for="pdfIn"]:hover{background:var(--surface-3)}
           </div>
           <div class="ipb">
 
+<div class="hseg" id="hseg" role="tablist" aria-label="مجموعة الحروف">
+  <button type="button" class="hseg-b on" data-hset="new" role="tab" aria-selected="true">إنشاء مجموعة جديدة</button>
+  <button type="button" class="hseg-b" data-hset="load" role="tab" aria-selected="false">تحميل مجموعة محفوظة</button>
+</div>
+
 
 <div id="hNew">
 
@@ -1326,14 +1338,21 @@ label[for="pdfIn1"]:hover,label[for="pdfIn"]:hover{background:var(--surface-3)}
   <button id="useGlyphs" class="small" disabled>استخدم خطي ده</button>
   <button id="saveSet" class="ghost small" disabled>حفظ مجموعة الحروف</button>
 
-  <label class="ghost small" style="padding:7px 11px;border-radius:9px;background:#eef1f8;color:#1b3aa0;cursor:pointer;font-size:13px">تحميل مجموعة محفوظة<input type="file" id="loadSet" accept=".json" hidden></label>
-
   <span id="setStat" class="muted"></span>
 </div>
 
 <p class="note">الصورة بتتقري حرف حرف. لو حرف اتقطّع غلط غيّر اسمه من القايمة أو اختار «تجاهل». «نزول» بيحرّك الحرف فوق أو تحت خط الكتابة (مفيد في غ)، والسلايدر الرأسي جنب الصورة بيعمل نفس الحاجة — فوق يطلّع الحرف وتحت ينزّله، والرقم بيتحرك معاه. المعاينة تحت كل قصّة بترسم الحرف بنفس مقاس الطباعة بين رقمين على خط الكتابة، وبتتحدّث وانت بتسحب. في وضع خطك، الحروف بتتطبع بلون «لون الحبر» اللي في القسم 3، وبتحافظ على تخانة القلم.</p>
 </div>
 
+
+<div id="hLoad" hidden>
+  <p class="hint">اختار ملف مجموعة كان اتحفظ من «حفظ مجموعة الحروف» (JSON).</p>
+  <div class="hrow">
+    <label class="btn sm" for="loadSet">اختار ملف المجموعة</label>
+    <input type="file" id="loadSet" accept=".json" hidden>
+    <span class="muted" id="setStatLoad"></span>
+  </div>
+</div>
 
           </div>
         </div>
@@ -6603,6 +6622,33 @@ HW.download = function (blob, filename) {
   syncEmpty(false);
 
 
+
+  /* 5: new set or saved set, at the top, one choice */
+  var hseg = $('hseg');
+  if (hseg) {
+    hseg.addEventListener('click', function (e) {
+      var b = e.target.closest ? e.target.closest('.hseg-b') : null;
+      if (!b) return;
+      var which = b.getAttribute('data-hset');
+      Array.prototype.slice.call(hseg.querySelectorAll('.hseg-b')).forEach(function (x) {
+        var on = x === b;
+        x.classList.toggle('on', on);
+        x.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+      if ($('hNew')) $('hNew').hidden = which !== 'new';
+      if ($('hLoad')) $('hLoad').hidden = which !== 'load';
+      if (which === 'load') {
+        var li = $('loadSet');
+        if (li) li.click();
+      }
+    });
+  }
+  /* the app reports a loaded set into #setStat, which lives in the toolbar the
+     empty state hides: mirror it into the load panel so the load is confirmed */
+  var setStat = $('setStat');
+  if (setStat && $('setStatLoad')) new MutationObserver(function () {
+    $('setStatLoad').textContent = setStat.textContent;
+  }).observe(setStat, { childList: true, characterData: true, subtree: true });
 
 })();
 
