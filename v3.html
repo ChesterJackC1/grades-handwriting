@@ -1053,6 +1053,8 @@ label[for="pdfIn1"]:hover,label[for="pdfIn"]:hover{background:var(--surface-3)}
 
 
 
+
+
 </style>
 </head>
 <body>
@@ -6618,6 +6620,14 @@ HW.download = function (blob, filename) {
 
     show(tplPages() ? 'tpl' : 'pdf');
   })();
+
+
+
+  /* 27: the 1-2-3 page tabs step out of the pane. The zoom and the counts footer
+     stay exactly as they are. */
+  Array.prototype.slice.call(document.querySelectorAll('#paperpane .ptabs')).forEach(function (el) {
+    el.style.display = 'none';
+  });
 
   window.__v3.refreshHeader = refreshHeader;
 
