@@ -6579,6 +6579,29 @@ HW.download = function (blob, filename) {
 
 
 
+  /* 7: reading fills the crops grid by itself, since the grid is built from the
+     loaded set. What the pane needs is to leave its empty state the moment the
+     first crops exist, and to bring the grid into view once it is filled. */
+  var pane = $('paneHand');
+  var wasEmpty = true;
+  function syncEmpty(scroll) {
+    if (!pane) return;
+    var n = (appState().sampleCrops || []).length;
+    var empty = !n;
+    pane.classList.toggle('empty', empty);
+    if (wasEmpty && !empty && scroll) {
+      var g = $('crops');
+      if (g) g.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    wasEmpty = empty;
+  }
+  window.__v3syncEmpty = function () { syncEmpty(false); };
+  var grid = $('crops');
+  if (grid) new MutationObserver(function () { syncEmpty(true); }).observe(grid, { childList: true });
+  var stat = $('sampleStatus');
+  if (stat) new MutationObserver(function () { syncEmpty(false); }).observe(stat, { childList: true, characterData: true, subtree: true });
+  syncEmpty(false);
+
 
 
 })();
