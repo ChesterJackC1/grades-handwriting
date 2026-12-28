@@ -1014,6 +1014,9 @@ label[for="pdfIn1"]:hover,label[for="pdfIn"]:hover{background:var(--surface-3)}
 #paneHand .note{margin-top:14px;font-size:11px;line-height:1.7;color:var(--mut-2)}
 
 
+/* the read button is gone: choosing the images reads them */
+#paneHand #readSample{display:none}
+
 
 
 
@@ -6566,6 +6569,13 @@ HW.download = function (blob, filename) {
   if (pick && files) pick.addEventListener('click', function () { files.click(); });
 
 
+
+  /* 2: choosing the images reads them; there is no read button any more */
+  if (files) files.addEventListener('change', function () {
+    if (!(files.files && files.files.length)) return;
+    var b = $('readSample');
+    if (b) b.click();
+  });
 
 
 
