@@ -1042,14 +1042,6 @@ label[for="pdfIn1"]:hover,label[for="pdfIn"]:hover{background:var(--surface-3)}
 #paneHand.empty #cropWarn{display:none}
 #paneHand.empty .note{display:none}
 #paneHand:not(.empty) #hempty{display:none}
-
-/* ---------- step 4, the export step ---------- */
-
-/* the two short lines that say what the buttons do */
-.ehints{display:flex;flex-direction:column;gap:5px;margin:10px 0 0}
-.eh{display:flex;gap:6px;align-items:flex-start;font-size:11.5px;line-height:1.55;color:var(--mut)}
-.eh::before{content:'';flex:0 0 auto;width:5px;height:5px;border-radius:50%;background:var(--ink);opacity:.5;margin-top:6px}
-.eh[hidden]{display:none}
 </style>
 </head>
 <body>
@@ -6244,14 +6236,6 @@ HW.download = function (blob, filename) {
     return t || 'كشف';
   }
 
-
-  function syncHints() {
-    var pages = document.querySelectorAll('#pages .pg').length;
-    var pr = $('preview');
-    if ($('hintPreview')) $('hintPreview').hidden = pages > 0 || (pr && pr.disabled);
-    if ($('hintShuffle')) $('hintShuffle').hidden = pages === 0;
-  }
-
   var expBuilt = false;
   function renderExport() {
     var s5 = $('s5');
@@ -6299,50 +6283,40 @@ HW.download = function (blob, filename) {
       var psBlock = grid4 && grid4.closest('.block');
       var psToMove = (psBlock && psBlock.parentNode !== paneGen) ? psBlock : null;
 
+      /* the file card, and the app's own buttons inside it */
+      var fcard = document.createElement('div');
+      fcard.className = 'block';
+      fcard.id = 'fileBlock';
+      fcard.innerHTML = '<div class="blabel">الملف</div>' +
+        '<div class="filecard"><span class="fic">' + svgIcon(I_FILE, 19) + '</span>' +
+        '<span class="fmeta"><b id="fcName">كشف بخط اليد.pdf</b><span id="fcMeta">لسه مفيش معاينة</span></span>' +
+        '<span class="badge warn" id="fcBadge">لسه</span></div>' +
+        '<div class="frow" id="fcRow"></div>' +
+        '<div class="fhint">الورقة اللي في الجنب هي نفسها اللي في الملف.</div>';
+      /* the mockup's order: the result card, the warnings, the print settings, the file, the pages */
+      if (psToMove) paneGen.appendChild(psToMove);
+      paneGen.appendChild(fcard);
+      var row = $('fcRow');
+      ['preview', 'dl', 'genPrint', 'reshuffle'].forEach(function (id) {
+        var b = $(id);
+        if (!b) return;
+        b.classList.remove('small', 'ghost');
+        b.className = 'btn';
+        if (id === 'preview') { b.textContent = 'معاينة الملف'; b.classList.add('primary'); }
+        if (id === 'dl') { b.textContent = 'تحميل PDF'; }
+        if (id === 'genPrint') b.textContent = 'اطبع';
+        if (id === 'reshuffle') b.textContent = 'شكل مختلف';
+        row.appendChild(b);
+      });
 
-
-
-      /* 13: the paper pane already carries the name, the counts and the buttons,
-         so the file card is not built at all: the pane is the one place to act */
-      var appRow = paneGen.querySelector('.row');
-      if (appRow && appRow.querySelector('#preview, #dl')) appRow.style.display = 'none';
-      var pf2 = document.querySelector('.pfoot2');
-      if (pf2 && !$('paneName')) {
-        var pn = document.createElement('div');
-        pn.className = 'pname';
-        pn.id = 'paneName';
-        pn.innerHTML = '<b id="pnName">—</b><span id="pnMeta">لسه مفيش معاينة</span>';
-        pf2.insertBefore(pn, pf2.firstChild);
+      /* the app's old button row and the loose status line have no place in the card */
+      var oldRow = paneGen.querySelector('.row');
+      if (oldRow && !oldRow.querySelector('button')) oldRow.remove();
+      else if (oldRow && oldRow !== tabs) {
+        var keep = oldRow.querySelectorAll('input, span, div');
+        Array.prototype.forEach.call(keep, function (n) { if (!n.closest('#fcRow')) oldRow.remove(); });
+        if (!oldRow.children.length) oldRow.remove();
       }
-
-
-
-      /* the app's own print button, wherever the card ended up */
-      if ($('genPrint')) { $('genPrint').hidden = true; $('genPrint').style.display = 'none'; }
-      /* the same button in the paper pane, and there is none in the mobile bar */
-      if ($('panePrint')) { $('panePrint').hidden = true; $('panePrint').style.display = 'none'; }
-
-
-
-      /* 12: two short lines where the buttons are: what makes the file, and where
-         the other layouts live. Each one hides when it stops being true. */
-      var ehints = document.createElement('div');
-      ehints.className = 'ehints';
-      ehints.innerHTML = '<span class="eh" id="hintPreview">«معاينة الملف» هي اللي بتعمل الملف — دوس عليها الأول.</span>' +
-        '<span class="eh" id="hintShuffle">«شكل مختلف» فيها باقي الأشكال — بعد المعاينة.</span>';
-
-
-      var pfh = document.querySelector('.pfoot2');
-      if (pfh) pfh.insertBefore(ehints, $('pnote') || null);
-
-
-
-
-      /* 10: the statement is chosen in step 1, so step 4 does not ask for a file:
-         the upload tab and its pane go, the app's own input stays underneath */
-      if (t2) { t2.hidden = true; t2.setAttribute('aria-hidden', 'true'); }
-      if (paneUp) { paneUp.classList.add('hidden'); paneUp.setAttribute('aria-hidden', 'true'); }
-
 
       /* the upload tab: the mockup's drop box around the app's own file input */
       if (paneUp) {
@@ -6491,10 +6465,10 @@ HW.download = function (blob, filename) {
       if ($('zin')) $('zin').addEventListener('click', function () { zoom = Math.min(1.6, zoom + 0.1); applyZoom(); });
       if ($('zout')) $('zout').addEventListener('click', function () { zoom = Math.max(0.5, zoom - 0.1); applyZoom(); });
       new MutationObserver(function () {
-        setTimeout(function () { paneTabs(); paneStats(); syncPaneBtns(); arDigitsIn(pages); syncHints(); }, 30);
+        setTimeout(function () { paneTabs(); paneStats(); syncPaneBtns(); arDigitsIn(pages); }, 30);
       }).observe(pages, { childList: true, subtree: true });
     }
-    paneTabs(); paneStats(); syncPaneBtns(); syncHints(); applyZoom();
+    paneTabs(); paneStats(); syncPaneBtns(); applyZoom();
 
     var sub = $('paperSub');
     if (sub) {
@@ -6506,13 +6480,6 @@ HW.download = function (blob, filename) {
       if (dpiEl) bits.push(dpiEl.value + ' dpi');
       sub.textContent = arDigits(bits.join(' · '));
     }
-
-    if ($('pnName')) $('pnName').textContent = sheetBase() + ' — كشف بخط اليد.pdf';
-    if ($('pnMeta')) {
-      var pgsN = document.querySelectorAll('#pages .pg').length;
-      $('pnMeta').textContent = pgsN ? (ar(pgsN) + (pgsN === 1 ? ' صفحة · جاهز' : ' صفحات · جاهز')) : 'لسه مفيش معاينة';
-    }
-
   }
   function syncPaneBtns() {
     var dl = $('dl'), rs = $('reshuffle'), pr = $('preview');
